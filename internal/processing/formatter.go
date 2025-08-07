@@ -158,6 +158,18 @@ func (p *FormattingWorkerPool) processResult(ctx context.Context, result *networ
 		return
 	}
 
+	// Check for certificate count mismatch between request and response
+	expectedCount := (result.Job.End - result.Job.Start) + 1
+	actualCount := uint64(len(response.Entries))
+	if actualCount != expectedCount {
+		p.logger.Warn("Certificate count mismatch detected.",
+			"start", result.Job.Start,
+			"end", result.Job.End,
+			"expected_count", expectedCount,
+			"actual_count", actualCount,
+			"difference", int64(actualCount)-int64(expectedCount))
+	}
+
 	currentIndex := result.Job.Start
 	for _, entry := range response.Entries {
 		// Pass the entire entry struct, which contains both leaf_input and extra_data.

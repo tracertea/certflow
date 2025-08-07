@@ -35,7 +35,7 @@ func NewSTHPoller(logURL string, logger *slog.Logger) *STHPoller {
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		pollInterval: 5 * time.Minute, // Default poll interval
+		pollInterval: 1 * time.Minute, // Default poll interval
 	}
 }
 
