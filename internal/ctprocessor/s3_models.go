@@ -37,11 +37,15 @@ type S3Config struct {
 	// File Management Configuration
 	FileManagerConfig FileManagerConfig `json:"file_manager_config"`
 
-	// Processing Configuration
-	ProcessorConfig Config `json:"processor_config"`
+    // Processing Configuration
+    ProcessorConfig Config `json:"processor_config"`
 
-	// State Configuration
-	StateFilePath string `json:"state_file_path"`
+    // State Configuration
+    StateFilePath string `json:"state_file_path"`
+
+    // Streaming (in-memory) processing
+    StreamMode     bool `json:"stream_mode"`
+    StreamWorkers  int  `json:"stream_workers"`
 }
 
 // FilterCriteria defines criteria for filtering S3 objects
@@ -146,10 +150,17 @@ func (s3c *S3Config) Validate() error {
 		return fmt.Errorf("cache directory is required")
 	}
 
-	// Validate State Configuration
-	if strings.TrimSpace(s3c.StateFilePath) == "" {
-		return fmt.Errorf("state file path is required")
-	}
+    // Validate State Configuration
+    if strings.TrimSpace(s3c.StateFilePath) == "" {
+        return fmt.Errorf("state file path is required")
+    }
+
+    // Validate streaming options
+    if s3c.StreamMode {
+        if s3c.StreamWorkers <= 0 {
+            return fmt.Errorf("stream_workers must be greater than 0 in stream mode")
+        }
+    }
 
 	// Set defaults for FileManagerConfig if not configured
 	if s3c.FileManagerConfig.CacheDir == "" {
@@ -208,13 +219,18 @@ func (s3c *S3Config) SetDefaults() {
 		s3c.FileManagerConfig.CacheDir = s3c.CacheDir
 	}
 
-	// Set default state file path
-	if s3c.StateFilePath == "" {
-		s3c.StateFilePath = "./s3_processing_state.json"
-	}
+    // Set default state file path
+    if s3c.StateFilePath == "" {
+        s3c.StateFilePath = "./s3_processing_state.json"
+    }
 
-	// Set defaults for embedded ProcessorConfig
-	s3c.ProcessorConfig.SetDefaults()
+    // Set defaults for embedded ProcessorConfig
+    s3c.ProcessorConfig.SetDefaults()
+
+    // Streaming defaults (disabled by default)
+    if s3c.StreamWorkers == 0 {
+        s3c.StreamWorkers = 4
+    }
 }
 
 // String returns a string representation of the S3Object

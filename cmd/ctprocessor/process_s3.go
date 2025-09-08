@@ -23,13 +23,17 @@ var (
 	s3CleanupAfterProcess    bool
 	s3DiskThresholdGB        float64
 	s3StateFile              string
-	s3MaxConcurrentDownloads int
+    s3MaxConcurrentDownloads int
 
 	// Processing configuration flags
 	s3OutputPath   string
 	s3OutputFormat string
 	s3BufferSize   int
-	s3Verbose      bool
+    s3Verbose      bool
+
+    // Streaming flags
+    s3StreamMode   bool
+    s3StreamWorkers int
 )
 
 // processS3Cmd represents the process-s3 command
@@ -82,7 +86,11 @@ func init() {
 	processS3Cmd.Flags().StringVarP(&s3OutputPath, "output", "o", "", "Output file path (required)")
 	processS3Cmd.Flags().StringVarP(&s3OutputFormat, "format", "f", "json", "Output format: json, jsonl, csv, or txt")
 	processS3Cmd.Flags().IntVar(&s3BufferSize, "buffer-size", 10000, "Size of the processing buffer")
-	processS3Cmd.Flags().BoolVarP(&s3Verbose, "verbose", "v", false, "Enable verbose logging")
+    processS3Cmd.Flags().BoolVarP(&s3Verbose, "verbose", "v", false, "Enable verbose logging")
+
+    // Streaming options
+    processS3Cmd.Flags().BoolVar(&s3StreamMode, "s3-stream", false, "Enable in-memory streaming (no cache files)")
+    processS3Cmd.Flags().IntVar(&s3StreamWorkers, "stream-workers", 4, "Number of files to stream concurrently")
 
 	processS3Cmd.MarkFlagRequired("bucket")
 	processS3Cmd.MarkFlagRequired("output")
@@ -96,7 +104,7 @@ func runProcessS3(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("output path is required")
 	}
 
-	s3Config := ctprocessor.S3Config{
+    s3Config := ctprocessor.S3Config{
 		Bucket:  s3Bucket,
 		Prefix:  s3Prefix,
 		Region:  s3Region,
@@ -112,17 +120,21 @@ func runProcessS3(cmd *cobra.Command, args []string) error {
 		CleanupAfterProcessing: s3CleanupAfterProcess,
 		DiskSpaceThresholdGB:   s3DiskThresholdGB,
 
-		StateFilePath: s3StateFile,
+        StateFilePath: s3StateFile,
 
-		ProcessorConfig: ctprocessor.Config{
-			InputPath:    "", // Will be set per file
-			OutputPath:   s3OutputPath,
-			OutputFormat: s3OutputFormat,
-			WorkerCount:  s3Workers,
-			BatchSize:    s3BufferSize,
-			LogLevel:     getLogLevel(s3Verbose),
-		},
-	}
+        ProcessorConfig: ctprocessor.Config{
+            InputPath:    "", // Will be set per file
+            OutputPath:   s3OutputPath,
+            OutputFormat: s3OutputFormat,
+            WorkerCount:  s3Workers,
+            BatchSize:    s3BufferSize,
+            LogLevel:     getLogLevel(s3Verbose),
+        },
+
+        // Streaming
+        StreamMode:    s3StreamMode,
+        StreamWorkers: s3StreamWorkers,
+    }
 
 	// Set default state file if not provided
 	if s3Config.StateFilePath == "" {

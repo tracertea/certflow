@@ -1,52 +1,58 @@
 package ctprocessor
 
 import (
-	"context"
-	"fmt"
-	"log"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync"
-	"time"
+    "bufio"
+    "context"
+    "fmt"
+    "io"
+    "log"
+    "os"
+    "path/filepath"
+    "strings"
+    "sync"
+    "time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
+    kpgzip "github.com/klauspost/compress/gzip"
+    "github.com/aws/aws-sdk-go-v2/aws"
+    "github.com/aws/aws-sdk-go-v2/config"
 )
 
 // S3ManagerImpl implements the S3Manager interface
 type S3ManagerImpl struct {
-	fileDiscovery   FileDiscovery
-	downloadManager DownloadManager
-	stateTracker    StateTracker
-	fileProcessor   FileProcessor
-	fileManager     FileManager
-	logger          *log.Logger
-	stats           S3ProcessingStats
+    fileDiscovery   FileDiscovery
+    downloadManager DownloadManager
+    stateTracker    StateTracker
+    fileProcessor   FileProcessor
+    fileManager     FileManager
+    logger          *log.Logger
+    stats           S3ProcessingStats
+    s3Client        S3Client
 }
 
 // NewS3Manager creates a new S3Manager instance
 func NewS3Manager(
-	fileDiscovery FileDiscovery,
-	downloadManager DownloadManager,
-	stateTracker StateTracker,
-	fileProcessor FileProcessor,
-	fileManager FileManager,
-	logger *log.Logger,
+    fileDiscovery FileDiscovery,
+    downloadManager DownloadManager,
+    stateTracker StateTracker,
+    fileProcessor FileProcessor,
+    fileManager FileManager,
+    logger *log.Logger,
+    s3Client S3Client,
 ) *S3ManagerImpl {
 	if logger == nil {
 		logger = log.Default()
 	}
 
-	return &S3ManagerImpl{
-		fileDiscovery:   fileDiscovery,
-		downloadManager: downloadManager,
-		stateTracker:    stateTracker,
-		fileProcessor:   fileProcessor,
-		fileManager:     fileManager,
-		logger:          logger,
-		stats:           S3ProcessingStats{},
-	}
+    return &S3ManagerImpl{
+        fileDiscovery:   fileDiscovery,
+        downloadManager: downloadManager,
+        stateTracker:    stateTracker,
+        fileProcessor:   fileProcessor,
+        fileManager:     fileManager,
+        logger:          logger,
+        stats:           S3ProcessingStats{},
+        s3Client:        s3Client,
+    }
 }
 
 // ProcessS3Bucket orchestrates the complete S3 processing workflow
@@ -109,23 +115,32 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
 		return nil
 	}
 
-	// Phase 3: Download - Download files in parallel
-	sm.logger.Printf("Phase 3: Downloading files")
-	downloadConfig := DownloadConfig{
-		WorkerCount:    config.WorkerCount,
-		RetryLimit:     config.RetryLimit,
-		TimeoutSeconds: config.TimeoutSeconds,
-		CacheDir:       config.CacheDir,
-		ShowProgress:   true,
-	}
+    if config.StreamMode {
+        sm.logger.Printf("Phase 3: Streaming %d files in-memory (workers: %d)", len(pendingObjects), config.StreamWorkers)
+        if err := sm.streamProcessObjects(pendingObjects, config); err != nil {
+            return fmt.Errorf("stream processing failed: %w", err)
+        }
+        sm.logger.Printf("Streaming processing completed")
+        return nil
+    }
 
-	_, err = sm.downloadFiles(pendingObjects, downloadConfig, config)
-	if err != nil {
-		return fmt.Errorf("download phase failed: %w", err)
-	}
+    // Phase 3: Download - Download files in parallel (non-streaming mode)
+    sm.logger.Printf("Phase 3: Downloading files")
+    downloadConfig := DownloadConfig{
+        WorkerCount:    config.WorkerCount,
+        RetryLimit:     config.RetryLimit,
+        TimeoutSeconds: config.TimeoutSeconds,
+        CacheDir:       config.CacheDir,
+        ShowProgress:   true,
+    }
 
-	// Phase 4: Processing - Files are now processed immediately after download
-	sm.logger.Printf("Phase 4: Processing complete - files processed during download")
+    _, err = sm.downloadFiles(pendingObjects, downloadConfig, config)
+    if err != nil {
+        return fmt.Errorf("download phase failed: %w", err)
+    }
+
+    // Phase 4: Processing - Files are now processed immediately after download
+    sm.logger.Printf("Phase 4: Processing complete - files processed during download")
 
 	// Phase 5: State Update - Save final state
 	sm.logger.Printf("Phase 5: Updating processing state")
@@ -507,14 +522,161 @@ func CreateS3ManagerFromConfigWithLogger(config S3Config, logger *log.Logger) (*
 	})
 
 	// Create S3Manager
-	return NewS3Manager(
-		fileDiscovery,
-		downloadManager,
-		stateTracker,
-		fileProcessor,
-		fileManager,
-		logger,
-	), nil
+    return NewS3Manager(
+        fileDiscovery,
+        downloadManager,
+        stateTracker,
+        fileProcessor,
+        fileManager,
+        logger,
+        s3Client,
+    ), nil
+}
+
+// streamProcessObjects processes S3 objects by streaming them in-memory with limited concurrency.
+func (sm *S3ManagerImpl) streamProcessObjects(objects []S3Object, config S3Config) error {
+    type result struct {
+        obj S3Object
+        err error
+    }
+    sema := make(chan struct{}, max(1, config.StreamWorkers))
+    var wg sync.WaitGroup
+    resCh := make(chan result, len(objects))
+
+    for _, obj := range objects {
+        obj := obj
+        sema <- struct{}{}
+        wg.Add(1)
+        go func() {
+            defer wg.Done()
+            defer func() { <-sema }()
+            err := sm.streamProcessObject(obj, config)
+            resCh <- result{obj: obj, err: err}
+        }()
+    }
+
+    go func() { wg.Wait(); close(resCh) }()
+
+    // Collect results, update state
+    for r := range resCh {
+        if r.err != nil {
+            sm.logger.Printf("Processing failed for %s: %v", r.obj.Key, r.err)
+            if err := sm.stateTracker.MarkFailed(r.obj.Key, r.obj.ETag, r.err.Error()); err != nil {
+                sm.logger.Printf("Warning: Failed to mark file as failed in state: %v", err)
+            }
+            sm.stats.AddFailedFile()
+        } else {
+            if err := sm.stateTracker.MarkProcessed(r.obj.Key, r.obj.ETag, r.obj.Size); err != nil {
+                sm.logger.Printf("Warning: Failed to mark file as processed in state: %v", err)
+            }
+            sm.stats.AddProcessedFile()
+        }
+    }
+    return nil
+}
+
+// streamProcessObject streams a single S3 object, gunzips, processes, and writes output.
+func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) error {
+    ctx := context.Background()
+    start := time.Now()
+    body, err := sm.s3Client.GetObject(ctx, obj.Key)
+    if err != nil {
+        return fmt.Errorf("GetObject failed: %w", err)
+    }
+    defer body.Close()
+
+    // Decompress
+    gz, err := kpgzip.NewReader(body)
+    if err != nil {
+        return fmt.Errorf("gzip reader init failed: %w", err)
+    }
+    defer gz.Close()
+
+    // Buffered reader
+    const readerBufSize = 4 * 1024 * 1024
+    br := bufio.NewReaderSize(gz, readerBufSize)
+
+    // Prepare writer
+    outputFileName := sm.generateOutputFileName(obj.Key, config.ProcessorConfig.OutputFormat)
+    var outputDir string
+    if filepath.Ext(config.ProcessorConfig.OutputPath) == "" {
+        outputDir = config.ProcessorConfig.OutputPath
+    } else {
+        outputDir = filepath.Dir(config.ProcessorConfig.OutputPath)
+    }
+    if config.Prefix != "" {
+        prefixPath := strings.TrimSuffix(config.Prefix, "/")
+        prefixPath = strings.ReplaceAll(prefixPath, "//", "/")
+        outputDir = filepath.Join(outputDir, prefixPath)
+    }
+    outputPath := filepath.Join(outputDir, outputFileName)
+
+    factory := NewOutputWriterFactory()
+    writer, err := factory.CreateWriter(outputPath, config.ProcessorConfig.OutputFormat)
+    if err != nil {
+        return fmt.Errorf("failed to create writer: %w", err)
+    }
+    defer writer.Close()
+
+    // Process stream line-by-line
+    fh := NewFileHandler()
+    cp := NewCertificateParser()
+    stats := &ProcessingStats{StartTime: start}
+    var writeDur time.Duration
+    var processed int64
+
+    for {
+        bs, rerr := br.ReadBytes('\n')
+        if len(bs) == 0 && rerr != nil {
+            if rerr == io.EOF { break }
+            return fmt.Errorf("error reading stream for %s: %v", obj.Key, rerr)
+        }
+        // Trim CRLF
+        if len(bs) > 0 && bs[len(bs)-1] == '\n' { bs = bs[:len(bs)-1] }
+        if len(bs) > 0 && bs[len(bs)-1] == '\r' { bs = bs[:len(bs)-1] }
+        if len(bs) == 0 { if rerr == io.EOF { break }; continue }
+
+        processed++
+        // Parse line -> entry
+        entry, perr := fh.ParseLine(string(bs))
+        if perr != nil { return fmt.Errorf("parse line: %w", perr) }
+
+        // Parse cert and extract mappings
+        if err := cp.ParseCertificateEntry(entry); err != nil {
+            stats.AddError(); continue
+        }
+        mappings, merr := cp.ExtractDomainMappings(entry.ParsedCert)
+        if merr != nil { stats.AddError(); continue }
+        for i := range mappings { mappings[i].SequenceNum = entry.SequenceNumber }
+
+        if len(mappings) > 0 {
+            w0 := time.Now()
+            if err := writer.WriteBatch(mappings); err != nil {
+                return fmt.Errorf("write: %w", err)
+            }
+            writeDur += time.Since(w0)
+            stats.AddSuccess()
+        } else {
+            stats.AddSuccess()
+        }
+
+        if rerr == io.EOF { break }
+    }
+
+    // Finalize timings
+    stats.UpdateDuration()
+    stats.WriteDuration = writeDur
+    stats.ParseDuration = stats.Duration - stats.WriteDuration
+    if stats.ParseDuration < 0 { stats.ParseDuration = 0 }
+
+    // Log consolidated line
+    sizeMB := float64(obj.Size) / (1024 * 1024)
+    downloadDur := time.Since(start) // in streaming, network time overlaps with processing
+    total := time.Since(start)
+    sm.logger.Printf("File complete: key=%s size=%.2f MB download=%v (%.2f MB/s) process=%v read=%v parse=%v write=%v total=%v",
+        obj.Key, sizeMB, downloadDur, sizeMB/downloadDur.Seconds(), stats.Duration, time.Duration(0), stats.ParseDuration, stats.WriteDuration, total)
+
+    return nil
 }
 
 // loadAWSConfig loads AWS configuration with optional profile

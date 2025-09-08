@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// New initializes a logger that writes to both stdout and a log file.
+// New initializes a logger that writes to stdout or a log file (not both).
 func New(outputDir, logFileName string) (*slog.Logger, *os.File) {
 	var logWriter io.Writer = os.Stdout
 	var logFile *os.File
@@ -24,8 +24,8 @@ func New(outputDir, logFileName string) (*slog.Logger, *os.File) {
 		if err != nil {
 			slog.Error("Failed to open log file, continuing with stdout only", "error", err, "path", logPath)
 		} else {
-			mw := io.MultiWriter(os.Stdout, logFile)
-			logWriter = mw
+			// Write only to the log file, not stdout
+			logWriter = logFile
 		}
 	}
 
