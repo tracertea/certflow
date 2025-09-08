@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/tracertea/certflow/internal/ctprocessor"
 	"github.com/spf13/cobra"
+	"github.com/tracertea/certflow/internal/ctprocessor"
 )
 
 var (

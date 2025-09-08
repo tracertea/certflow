@@ -11,11 +11,11 @@ import (
 
 // FileStateTracker implements the StateTracker interface for managing S3 processing state
 type FileStateTracker struct {
-	state      *ProcessingState
-	stateFile  string
-	mutex      sync.RWMutex
-	autoSave   bool
-	isDirty    bool
+	state     *ProcessingState
+	stateFile string
+	mutex     sync.RWMutex
+	autoSave  bool
+	isDirty   bool
 }
 
 // NewFileStateTracker creates a new FileStateTracker instance

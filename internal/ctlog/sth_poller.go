@@ -20,11 +20,12 @@ type SignedTreeHead struct {
 
 // STHPoller periodically fetches the Signed Tree Head to get the latest tree size.
 type STHPoller struct {
-	logURL         string
-	httpClient     *http.Client
-	logger         *slog.Logger
-	latestTreeSize atomic.Uint64 // Thread-safe container for the tree size
-	pollInterval   time.Duration
+	logURL           string
+	httpClient       *http.Client
+	logger           *slog.Logger
+	latestTreeSize   atomic.Uint64 // Thread-safe container for the tree size
+	pollInterval     time.Duration
+	notificationChan chan struct{} // Notification channel for tree size updates
 }
 
 // NewSTHPoller creates and initializes a new STHPoller.
@@ -35,7 +36,8 @@ func NewSTHPoller(logURL string, logger *slog.Logger) *STHPoller {
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		pollInterval: 1 * time.Minute, // Default poll interval
+		pollInterval:     1 * time.Minute,        // Default poll interval
+		notificationChan: make(chan struct{}, 1), // Buffered channel to prevent blocking
 	}
 }
 
@@ -92,6 +94,13 @@ func (p *STHPoller) poll() error {
 	if sth.TreeSize > currentSize {
 		p.latestTreeSize.Store(sth.TreeSize)
 		p.logger.Info("New tree size detected.", "new_size", sth.TreeSize, "previous_size", currentSize)
+
+		// Notify listeners that the tree size has increased
+		select {
+		case p.notificationChan <- struct{}{}:
+		default:
+			// Channel is already full, notification already pending
+		}
 	}
 
 	return nil
@@ -100,4 +109,9 @@ func (p *STHPoller) poll() error {
 // LatestTreeSize provides thread-safe access to the latest known tree size.
 func (p *STHPoller) LatestTreeSize() uint64 {
 	return p.latestTreeSize.Load()
+}
+
+// NotificationChan returns a channel that receives notifications when the tree size increases.
+func (p *STHPoller) NotificationChan() <-chan struct{} {
+	return p.notificationChan
 }

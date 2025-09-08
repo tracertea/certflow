@@ -11,19 +11,19 @@ import (
 )
 
 var (
-	inputFile     string
-	inputFiles    []string
-	inputDir      string
-	recursive     bool
-	outputFile    string
-	outputFormat  string
-	workerCount   int
-	batchSize     int
-	logLevel      string
-	maxErrors     int64
-	concurrent    bool
-	showProgress  bool
-	configFile    string
+	inputFile    string
+	inputFiles   []string
+	inputDir     string
+	recursive    bool
+	outputFile   string
+	outputFormat string
+	workerCount  int
+	batchSize    int
+	logLevel     string
+	maxErrors    int64
+	concurrent   bool
+	showProgress bool
+	configFile   string
 )
 
 var processCmd = &cobra.Command{
@@ -183,20 +183,20 @@ func init() {
 	processCmd.Flags().StringSliceVar(&inputFiles, "input-files", []string{}, "Multiple input gzip files (comma-separated)")
 	processCmd.Flags().StringVarP(&inputDir, "input-dir", "d", "", "Input directory containing gzip files")
 	processCmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Process directories recursively")
-	
+
 	processCmd.Flags().StringVarP(&outputFile, "output", "o", "", "Output file path (required)")
 	processCmd.Flags().StringVarP(&outputFormat, "format", "f", "json", "Output format (json, jsonl, csv, txt)")
-	
+
 	processCmd.Flags().IntVarP(&workerCount, "workers", "w", 4, "Number of worker goroutines")
 	processCmd.Flags().IntVarP(&batchSize, "batch", "b", 100000, "Batch size for processing")
 	processCmd.Flags().BoolVar(&concurrent, "concurrent", false, "Use concurrent processing")
-	
+
 	processCmd.Flags().Int64Var(&maxErrors, "max-errors", 1000, "Maximum number of errors before stopping")
-	
+
 	processCmd.Flags().StringVar(&logLevel, "log-level", "info", "Log level (debug, info, warn, error)")
 	processCmd.Flags().BoolVar(&showProgress, "progress", true, "Show progress information")
-	
+
 	processCmd.Flags().StringVar(&configFile, "config", "", "Configuration file path")
-	
+
 	processCmd.MarkFlagRequired("output")
 }

@@ -64,11 +64,20 @@ func main() {
 	}
 	defer stateMgr.Close()
 
-	// Read the starting index from disk.
-	startIndex, err := stateMgr.ReadState()
-	if err != nil {
-		logger.Error("Failed to read initial state.", "error", err)
-		os.Exit(1)
+	// Determine the starting index - use command line override if provided, otherwise read from disk
+	var startIndex uint64
+	
+	if cfg.StartIndex != nil {
+		startIndex = *cfg.StartIndex
+		logger.Info("Using command line start index override.", "start_index", startIndex)
+	} else {
+		var stateErr error
+		startIndex, stateErr = stateMgr.ReadState()
+		if stateErr != nil {
+			logger.Error("Failed to read initial state.", "error", stateErr)
+			os.Exit(1)
+		}
+		logger.Info("Using saved state start index.", "start_index", startIndex)
 	}
 
 	// --- Concurrency and Channel Sizing ---
@@ -97,14 +106,8 @@ func main() {
 	// --- Instantiate all pipeline components ---
 
 	sthPoller := ctlog.NewSTHPoller(activeLog.URL, logger)
-	jobGenerator := ctlog.NewJobGenerator(sthPoller, jobsChan, startIndex, activeLog.DownloadSize, cfg.Continuous, logger)
-	proxyManager, err := network.NewProxyManager(activeLog.URL, concurrencyPerProxy, cfg, logger)
-	if err != nil {
-		logger.Error("Failed to initialize proxy manager.", "error", err)
-		os.Exit(1)
-	}
-	formatterPool := processing.NewFormattingWorkerPool(resultsChan, formattedChan, logger)
-	gzipper := processing.NewGZipper(gzipChan, logger)
+
+	// Create FileAggregator first since JobGenerator needs it for progress tracking
 	fileAggregator, err := processing.NewFileAggregator(
 		stateMgr,
 		formattedChan,
@@ -120,6 +123,15 @@ func main() {
 		logger.Error("Failed to initialize file aggregator.", "error", err)
 		os.Exit(1)
 	}
+
+	jobGenerator := ctlog.NewJobGenerator(sthPoller, fileAggregator, jobsChan, activeLog.DownloadSize, cfg.Continuous, logger)
+	proxyManager, err := network.NewProxyManager(activeLog.URL, concurrencyPerProxy, cfg, logger)
+	if err != nil {
+		logger.Error("Failed to initialize proxy manager.", "error", err)
+		os.Exit(1)
+	}
+	formatterPool := processing.NewFormattingWorkerPool(resultsChan, formattedChan, logger)
+	gzipper := processing.NewGZipper(gzipChan, logger)
 	display := ui.NewDisplay(sthPoller, fileAggregator, proxyManager, cfg.AggregatorBufferSize, jobsChan, resultsChan, formattedChan)
 
 	// =================================================================

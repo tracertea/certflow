@@ -46,27 +46,27 @@ func TestNewFileManager(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fm := NewFileManager(tt.config)
-			
+
 			if fm.config.CacheDir != tt.expectedConfig.CacheDir {
 				t.Errorf("Expected CacheDir %s, got %s", tt.expectedConfig.CacheDir, fm.config.CacheDir)
 			}
-			
+
 			if fm.config.MaxCacheAge != tt.expectedConfig.MaxCacheAge {
 				t.Errorf("Expected MaxCacheAge %v, got %v", tt.expectedConfig.MaxCacheAge, fm.config.MaxCacheAge)
 			}
-			
+
 			if fm.config.DiskSpaceThresholdBytes != tt.expectedConfig.DiskSpaceThresholdBytes {
-				t.Errorf("Expected DiskSpaceThresholdBytes %d, got %d", 
+				t.Errorf("Expected DiskSpaceThresholdBytes %d, got %d",
 					tt.expectedConfig.DiskSpaceThresholdBytes, fm.config.DiskSpaceThresholdBytes)
 			}
-			
+
 		})
 	}
 }
 
 func TestCreateCacheDirectory(t *testing.T) {
 	fm := NewFileManager(FileManagerConfig{})
-	
+
 	tests := []struct {
 		name        string
 		path        string
@@ -95,26 +95,26 @@ func TestCreateCacheDirectory(t *testing.T) {
 			if tt.path != "" {
 				os.RemoveAll(tt.path)
 			}
-			
+
 			err := fm.CreateCacheDirectory(tt.path)
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
 				return
 			}
-			
+
 			// Verify directory was created
 			if _, err := os.Stat(tt.path); os.IsNotExist(err) {
 				t.Errorf("Directory %s was not created", tt.path)
 			}
-			
+
 			// Clean up after test
 			os.RemoveAll(tt.path)
 		})
@@ -123,7 +123,7 @@ func TestCreateCacheDirectory(t *testing.T) {
 
 func TestCleanupFile(t *testing.T) {
 	fm := NewFileManager(FileManagerConfig{})
-	
+
 	tests := []struct {
 		name        string
 		setupFile   bool
@@ -158,21 +158,21 @@ func TestCleanupFile(t *testing.T) {
 					t.Fatalf("Failed to create test file: %v", err)
 				}
 			}
-			
+
 			err := fm.CleanupFile(tt.filePath)
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
 				return
 			}
-			
+
 			// Verify file was removed (if it existed)
 			if tt.setupFile {
 				if _, err := os.Stat(tt.filePath); !os.IsNotExist(err) {
@@ -185,16 +185,16 @@ func TestCleanupFile(t *testing.T) {
 
 func TestCleanupCacheDirectory(t *testing.T) {
 	fm := NewFileManager(FileManagerConfig{})
-	
+
 	// Create temporary directory for testing
 	tempDir := filepath.Join(os.TempDir(), "test_cache_cleanup")
 	os.MkdirAll(tempDir, 0755)
 	defer os.RemoveAll(tempDir)
-	
+
 	// Create test files with different ages
 	oldFile := filepath.Join(tempDir, "old_file.txt")
 	newFile := filepath.Join(tempDir, "new_file.txt")
-	
+
 	// Create old file (2 hours ago)
 	oldTime := time.Now().Add(-2 * time.Hour)
 	if err := os.WriteFile(oldFile, []byte("old content"), 0644); err != nil {
@@ -203,12 +203,12 @@ func TestCleanupCacheDirectory(t *testing.T) {
 	if err := os.Chtimes(oldFile, oldTime, oldTime); err != nil {
 		t.Fatalf("Failed to set old file time: %v", err)
 	}
-	
+
 	// Create new file (current time)
 	if err := os.WriteFile(newFile, []byte("new content"), 0644); err != nil {
 		t.Fatalf("Failed to create new test file: %v", err)
 	}
-	
+
 	tests := []struct {
 		name        string
 		cacheDir    string
@@ -259,33 +259,33 @@ func TestCleanupCacheDirectory(t *testing.T) {
 				os.Chtimes(oldFile, oldTime, oldTime)
 				os.WriteFile(newFile, []byte("new content"), 0644)
 			}
-			
+
 			err := fm.CleanupCacheDirectory(tt.cacheDir, tt.maxAge)
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
 				return
 			}
-			
+
 			// Check if files exist as expected
 			if tt.name != "empty directory path" && tt.name != "non-existing directory" {
 				_, oldExists := os.Stat(oldFile)
 				_, newExists := os.Stat(newFile)
-				
+
 				if tt.expectOld && os.IsNotExist(oldExists) {
 					t.Error("Expected old file to exist but it was removed")
 				}
 				if !tt.expectOld && !os.IsNotExist(oldExists) {
 					t.Error("Expected old file to be removed but it still exists")
 				}
-				
+
 				if tt.expectNew && os.IsNotExist(newExists) {
 					t.Error("Expected new file to exist but it was removed")
 				}
@@ -299,7 +299,7 @@ func TestCleanupCacheDirectory(t *testing.T) {
 
 func TestGetDiskSpace(t *testing.T) {
 	fm := NewFileManager(FileManagerConfig{})
-	
+
 	tests := []struct {
 		name        string
 		path        string
@@ -325,45 +325,45 @@ func TestGetDiskSpace(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			diskInfo, err := fm.GetDiskSpace(tt.path)
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
 				return
 			}
-			
+
 			// Validate disk space information
 			if diskInfo.TotalBytes <= 0 {
 				t.Error("Total bytes should be positive")
 			}
-			
+
 			if diskInfo.AvailableBytes < 0 {
 				t.Error("Available bytes should be non-negative")
 			}
-			
+
 			if diskInfo.UsedBytes < 0 {
 				t.Error("Used bytes should be non-negative")
 			}
-			
+
 			if diskInfo.UsedPercent < 0 || diskInfo.UsedPercent > 100 {
 				t.Errorf("Used percent should be between 0 and 100, got %.2f", diskInfo.UsedPercent)
 			}
-			
+
 			if diskInfo.Path == "" {
 				t.Error("Path should not be empty")
 			}
-			
+
 			// Test helper methods
 			if diskInfo.GetAvailableSpaceMB() < 0 {
 				t.Error("Available space in MB should be non-negative")
 			}
-			
+
 			if diskInfo.GetAvailableSpaceGB() < 0 {
 				t.Error("Available space in GB should be non-negative")
 			}
@@ -373,19 +373,19 @@ func TestGetDiskSpace(t *testing.T) {
 
 func TestCheckDiskSpaceThreshold(t *testing.T) {
 	fm := NewFileManager(FileManagerConfig{})
-	
+
 	// Get current disk space to set realistic thresholds
 	diskInfo, err := fm.GetDiskSpace(os.TempDir())
 	if err != nil {
 		t.Fatalf("Failed to get disk space: %v", err)
 	}
-	
+
 	tests := []struct {
-		name          string
-		path          string
-		threshold     int64
-		expectBelow   bool
-		expectError   bool
+		name        string
+		path        string
+		threshold   int64
+		expectBelow bool
+		expectError bool
 	}{
 		{
 			name:        "threshold above available space",
@@ -413,26 +413,25 @@ func TestCheckDiskSpaceThreshold(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			belowThreshold, err := fm.CheckDiskSpaceThreshold(tt.path, tt.threshold)
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
 				return
 			}
-			
+
 			if belowThreshold != tt.expectBelow {
 				t.Errorf("Expected below threshold: %t, got: %t", tt.expectBelow, belowThreshold)
 			}
 		})
 	}
 }
-
 
 func TestFileManagerConfigValidation(t *testing.T) {
 	tests := []struct {
@@ -486,7 +485,7 @@ func TestFileManagerConfigValidation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Validate()
-			
+
 			if tt.expectError {
 				if err == nil {
 					t.Error("Expected error but got none")
@@ -508,28 +507,28 @@ func TestDiskSpaceInfoMethods(t *testing.T) {
 		UsedPercent:    80.0,
 		Path:           "/tmp",
 	}
-	
+
 	// Test IsLowSpace
 	if !diskInfo.IsLowSpace(3 * 1024 * 1024 * 1024) { // 3 GB threshold
 		t.Error("Expected IsLowSpace to return true for 3GB threshold")
 	}
-	
+
 	if diskInfo.IsLowSpace(1 * 1024 * 1024 * 1024) { // 1 GB threshold
 		t.Error("Expected IsLowSpace to return false for 1GB threshold")
 	}
-	
+
 	// Test GetAvailableSpaceMB
 	expectedMB := float64(2 * 1024) // 2048 MB
 	if diskInfo.GetAvailableSpaceMB() != expectedMB {
 		t.Errorf("Expected %.2f MB, got %.2f MB", expectedMB, diskInfo.GetAvailableSpaceMB())
 	}
-	
+
 	// Test GetAvailableSpaceGB
 	expectedGB := float64(2) // 2 GB
 	if diskInfo.GetAvailableSpaceGB() != expectedGB {
 		t.Errorf("Expected %.2f GB, got %.2f GB", expectedGB, diskInfo.GetAvailableSpaceGB())
 	}
-	
+
 	// Test String method
 	str := diskInfo.String()
 	if str == "" {

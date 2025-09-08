@@ -1,13 +1,13 @@
 package ctprocessor
 
 import (
-	"bufio"
-	"compress/gzip"
-	"fmt"
-	"os"
-	"regexp"
-	"strconv"
-	"strings"
+    "bufio"
+    "compress/gzip"
+    "fmt"
+    "os"
+    "regexp"
+    "strconv"
+    "strings"
 )
 
 // FileHandler handles gzip file operations and line parsing
@@ -17,11 +17,11 @@ type FileHandler struct {
 
 // NewFileHandler creates a new FileHandler instance
 func NewFileHandler() *FileHandler {
-	// Regex to match: sequence_number one_or_more_spaces certificate_data
-	lineRegex := regexp.MustCompile(`^(\d+)\s+(.+)$`)
-	return &FileHandler{
-		lineRegex: lineRegex,
-	}
+    // Regex to match: sequence_number one_or_more_spaces certificate_data
+    lineRegex := regexp.MustCompile(`^(\d+)\s+(.+)$`)
+    return &FileHandler{
+        lineRegex: lineRegex,
+    }
 }
 
 // ValidateInputFile checks if the input file exists and is readable
@@ -73,7 +73,7 @@ func (fh *FileHandler) OpenGzipFile(filePath string) (*bufio.Scanner, *os.File, 
 
 	// Create scanner for line-by-line reading
 	scanner := bufio.NewScanner(gzipReader)
-	
+
 	// Set a larger buffer size for long certificate lines
 	const maxCapacity = 1024 * 1024 // 1MB buffer
 	buf := make([]byte, maxCapacity)
@@ -84,38 +84,66 @@ func (fh *FileHandler) OpenGzipFile(filePath string) (*bufio.Scanner, *os.File, 
 
 // ParseLine parses a single line from the CT data file
 func (fh *FileHandler) ParseLine(line string) (*CertificateEntry, error) {
-	if strings.TrimSpace(line) == "" {
-		return nil, fmt.Errorf("line is empty")
-	}
+    // Fast path manual parse to avoid regex overhead
+    s := strings.TrimSpace(line)
+    if s == "" {
+        return nil, fmt.Errorf("line is empty")
+    }
 
-	matches := fh.lineRegex.FindStringSubmatch(line)
-	if len(matches) != 3 {
-		return nil, fmt.Errorf("line does not match expected format 'sequence_number certificate_data': %s", line[:min(50, len(line))])
-	}
+    // Find first whitespace separator
+    // Expect: <digits><space(s)><base64>
+    i := -1
+    for idx := 0; idx < len(s); idx++ {
+        if s[idx] == ' ' || s[idx] == '\t' {
+            i = idx
+            break
+        }
+    }
+    if i <= 0 { // no space or starts with space
+        // Preserve prior error semantics
+        snippet := s
+        if len(snippet) > 50 {
+            snippet = snippet[:50]
+        }
+        return nil, fmt.Errorf("line does not match expected format 'sequence_number certificate_data': %s", snippet)
+    }
 
-	// Parse sequence number
-	sequenceNum, err := strconv.ParseInt(matches[1], 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid sequence number '%s': %v", matches[1], err)
-	}
+    // Validate that left side is all digits (mirror regex ^\d+)
+    numStr := s[:i]
+    for k := 0; k < len(numStr); k++ {
+        c := numStr[k]
+        if c < '0' || c > '9' {
+            snippet := s
+            if len(snippet) > 50 {
+                snippet = snippet[:50]
+            }
+            return nil, fmt.Errorf("line does not match expected format 'sequence_number certificate_data': %s", snippet)
+        }
+    }
 
-	// Extract certificate data
-	certData := strings.TrimSpace(matches[2])
-	if certData == "" {
-		return nil, fmt.Errorf("certificate data is empty")
-	}
+    // Skip additional spaces/tabs
+    j := i
+    for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+        j++
+    }
+    if j >= len(s) {
+        return nil, fmt.Errorf("certificate data is empty")
+    }
 
-	entry := &CertificateEntry{
-		SequenceNumber:  sequenceNum,
-		CertificateData: certData,
-	}
+    // Parse sequence number and certificate data
+    sequenceNum, _ := strconv.ParseInt(numStr, 10, 64)
+    certData := s[j:]
 
-	// Validate the entry
-	if err := entry.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid certificate entry: %v", err)
-	}
+    entry := &CertificateEntry{
+        SequenceNumber:  sequenceNum,
+        CertificateData: certData,
+    }
 
-	return entry, nil
+    if err := entry.Validate(); err != nil {
+        return nil, fmt.Errorf("invalid certificate entry: %v", err)
+    }
+
+    return entry, nil
 }
 
 // ProcessFileLines processes a gzip file line by line, calling the provided handler for each parsed entry

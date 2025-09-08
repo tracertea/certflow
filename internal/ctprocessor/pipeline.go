@@ -36,7 +36,7 @@ func (sp *StreamingProcessor) ProcessFile(config Config) error {
 		return fmt.Errorf("invalid configuration: %v", err)
 	}
 
-	sp.logger.Printf("Starting processing: %s -> %s (format: %s)", 
+	sp.logger.Printf("Starting processing: %s -> %s (format: %s)",
 		config.InputPath, config.OutputPath, config.OutputFormat)
 
 	// Initialize statistics
@@ -56,42 +56,49 @@ func (sp *StreamingProcessor) ProcessFile(config Config) error {
 		jsonWriter.SetStats(stats)
 	}
 
-	// Process the file line by line
-	err = sp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
-		stats.AddProcessed()
+    // Track cumulative writer time; derive parse as total - write - read
+    var writeDur time.Duration
+    // We approximate read wall time in streaming as total - parse - write; we cannot
+    // measure pure scan time separately without refactoring the file handler.
 
-		// Parse the certificate
-		if err := sp.certParser.ParseCertificateEntry(entry); err != nil {
-			stats.AddError()
-			sp.logger.Printf("Warning: Failed to parse certificate at sequence %d: %v", 
-				entry.SequenceNumber, err)
-			return nil // Continue processing other certificates
-		}
+    // Process the file line by line
+    err = sp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
+        stats.AddProcessed()
 
-		// Extract domain mappings
-		mappings, err := sp.certParser.ExtractDomainMappings(entry.ParsedCert)
-		if err != nil {
-			stats.AddError()
-			sp.logger.Printf("Warning: Failed to extract mappings for sequence %d: %v", 
-				entry.SequenceNumber, err)
-			return nil // Continue processing
-		}
+        // Parse the certificate
+        if err := sp.certParser.ParseCertificateEntry(entry); err != nil {
+            stats.AddError()
+            sp.logger.Printf("Warning: Failed to parse certificate at sequence %d: %v",
+                entry.SequenceNumber, err)
+            return nil // Continue processing other certificates
+        }
 
-		// Set sequence numbers and write mappings
-		for i := range mappings {
-			mappings[i].SequenceNum = entry.SequenceNumber
-		}
+        // Extract domain mappings
+        mappings, err := sp.certParser.ExtractDomainMappings(entry.ParsedCert)
+        if err != nil {
+            stats.AddError()
+            sp.logger.Printf("Warning: Failed to extract mappings for sequence %d: %v",
+                entry.SequenceNumber, err)
+            return nil // Continue processing
+        }
 
-		if len(mappings) > 0 {
-			if err := writer.WriteBatch(mappings); err != nil {
-				return fmt.Errorf("failed to write mappings for sequence %d: %v", 
-					entry.SequenceNumber, err)
-			}
-			stats.AddSuccess()
-		} else {
-			// No mappings found (e.g., no organization)
-			stats.AddSuccess()
-		}
+        // Set sequence numbers and write mappings
+        for i := range mappings {
+            mappings[i].SequenceNum = entry.SequenceNumber
+        }
+
+        if len(mappings) > 0 {
+            wstart := time.Now()
+            if err := writer.WriteBatch(mappings); err != nil {
+                return fmt.Errorf("failed to write mappings for sequence %d: %v",
+                    entry.SequenceNumber, err)
+            }
+            writeDur += time.Since(wstart)
+            stats.AddSuccess()
+        } else {
+            // No mappings found (e.g., no organization)
+            stats.AddSuccess()
+        }
 
 		return nil
 	})
@@ -100,8 +107,16 @@ func (sp *StreamingProcessor) ProcessFile(config Config) error {
 		return fmt.Errorf("failed to process file: %v", err)
 	}
 
-	// Update final statistics
-	stats.UpdateDuration()
+    // Update final statistics
+    stats.UpdateDuration()
+    stats.AddWriteDuration(writeDur)
+    // Derive parse wall time (streaming): total - write; read shown as 0
+    // because reading and parsing are interleaved.
+    if stats.Duration > writeDur {
+        stats.ParseDuration = stats.Duration - writeDur
+    } else {
+        stats.ParseDuration = 0
+    }
 
 	// Set final stats for JSON writer
 	if jsonWriter, ok := writer.(*JSONWriter); ok {
@@ -110,9 +125,12 @@ func (sp *StreamingProcessor) ProcessFile(config Config) error {
 
 	// Create compact log message with filename and file size
 	fileSizeMB := float64(sp.getFileSize(config.InputPath)) / (1024 * 1024)
-	sp.logger.Printf("Processed: %s (%.1f MB) - %s", 
-		config.InputPath, fileSizeMB, stats.CompactFormat())
-	return nil
+    if !config.SuppressSummary {
+        readDur := stats.Duration - stats.ParseDuration - stats.WriteDuration
+        sp.logger.Printf("Processed: %s (%.1f MB) - %s | phases: read=%v parse=%v write=%v",
+            config.InputPath, fileSizeMB, stats.CompactFormat(), readDur, stats.ParseDuration, stats.WriteDuration)
+    }
+    return nil
 }
 
 // ProcessBatch processes multiple files and outputs to a single result file
@@ -128,7 +146,7 @@ func (sp *StreamingProcessor) ProcessBatch(inputPaths []string, config Config) e
 		return fmt.Errorf("invalid configuration: %v", err)
 	}
 
-	sp.logger.Printf("Starting batch processing: %d files -> %s (format: %s)", 
+	sp.logger.Printf("Starting batch processing: %d files -> %s (format: %s)",
 		len(inputPaths), config.OutputPath, config.OutputFormat)
 
 	// Initialize statistics
@@ -176,44 +194,64 @@ func (sp *StreamingProcessor) ProcessBatch(inputPaths []string, config Config) e
 
 // processFileToWriter processes a single file and writes to the provided writer
 func (sp *StreamingProcessor) processFileToWriter(config Config, writer OutputWriter, stats *ProcessingStats) error {
-	return sp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
-		stats.AddProcessed()
+    var parseDur time.Duration
+    var writeDur time.Duration
 
-		// Parse the certificate
-		if err := sp.certParser.ParseCertificateEntry(entry); err != nil {
-			stats.AddError()
-			sp.logger.Printf("Warning: Failed to parse certificate at sequence %d in %s: %v", 
-				entry.SequenceNumber, config.InputPath, err)
-			return nil // Continue processing
-		}
+    err := sp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
+        stats.AddProcessed()
 
-		// Extract domain mappings
-		mappings, err := sp.certParser.ExtractDomainMappings(entry.ParsedCert)
-		if err != nil {
-			stats.AddError()
-			sp.logger.Printf("Warning: Failed to extract mappings for sequence %d in %s: %v", 
-				entry.SequenceNumber, config.InputPath, err)
-			return nil // Continue processing
-		}
+        // Parse the certificate
+        pstart := time.Now()
+        if err := sp.certParser.ParseCertificateEntry(entry); err != nil {
+            stats.AddError()
+            sp.logger.Printf("Warning: Failed to parse certificate at sequence %d in %s: %v",
+                entry.SequenceNumber, config.InputPath, err)
+            return nil // Continue processing
+        }
+        parseDur += time.Since(pstart)
 
-		// Set sequence numbers and write mappings
-		for i := range mappings {
-			mappings[i].SequenceNum = entry.SequenceNumber
-		}
+        // Extract domain mappings
+        estart := time.Now()
+        mappings, err := sp.certParser.ExtractDomainMappings(entry.ParsedCert)
+        if err != nil {
+            stats.AddError()
+            sp.logger.Printf("Warning: Failed to extract mappings for sequence %d in %s: %v",
+                entry.SequenceNumber, config.InputPath, err)
+            return nil // Continue processing
+        }
+        parseDur += time.Since(estart)
 
-		if len(mappings) > 0 {
-			if err := writer.WriteBatch(mappings); err != nil {
-				return fmt.Errorf("failed to write mappings for sequence %d: %v", 
-					entry.SequenceNumber, err)
-			}
-			stats.AddSuccess()
-		} else {
-			// No mappings found (e.g., no organization)
-			stats.AddSuccess()
-		}
+        // Set sequence numbers and write mappings
+        for i := range mappings {
+            mappings[i].SequenceNum = entry.SequenceNumber
+        }
 
-		return nil
-	})
+        if len(mappings) > 0 {
+            wstart := time.Now()
+            if err := writer.WriteBatch(mappings); err != nil {
+                return fmt.Errorf("failed to write mappings for sequence %d: %v",
+                    entry.SequenceNumber, err)
+            }
+            writeDur += time.Since(wstart)
+            stats.AddSuccess()
+        } else {
+            // No mappings found (e.g., no organization)
+            stats.AddSuccess()
+        }
+
+        return nil
+    })
+    if err != nil { return err }
+    stats.AddParseDuration(parseDur)
+    stats.AddWriteDuration(writeDur)
+    if !config.SuppressSummary {
+        // Log per-file summary
+        fileSizeMB := float64(sp.getFileSize(config.InputPath)) / (1024 * 1024)
+        readDur := stats.Duration - stats.ParseDuration - stats.WriteDuration
+        sp.logger.Printf("Processed: %s (%.1f MB) - %s | phases: read=%v parse=%v write=%v",
+            config.InputPath, fileSizeMB, stats.CompactFormat(), readDur, stats.ParseDuration, stats.WriteDuration)
+    }
+    return nil
 }
 
 // GetFileInfo returns information about a gzip file without processing it

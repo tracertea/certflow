@@ -24,7 +24,7 @@ type FileAggregator struct {
 	bufferHighWaterMark int
 	lastProcessedIndex  atomic.Uint64
 	pendingBufferSize   atomic.Int64
-	nextIndexToWrite    uint64
+	nextIndexToWrite    atomic.Uint64
 	pendingEntries      map[uint64]*FormattedEntry
 	gzipChan            chan<- string
 	openFiles           map[string]*os.File
@@ -46,11 +46,11 @@ func NewFileAggregator(stateMgr *state.Manager, formattedChan <-chan *FormattedE
 		batchSize:           batchSize,
 		stateSaveInterval:   stateSaveInterval,
 		bufferHighWaterMark: bufferSize,
-		nextIndexToWrite:    startIndex,
 		pendingEntries:      make(map[uint64]*FormattedEntry, bufferSize),
 		gzipChan:            gzipChan,
 		openFiles:           make(map[string]*os.File),
 	}
+	fa.nextIndexToWrite.Store(startIndex)
 	fa.lastProcessedIndex.Store(startIndex)
 	return fa, nil
 }
@@ -59,7 +59,7 @@ func NewFileAggregator(stateMgr *state.Manager, formattedChan <-chan *FormattedE
 func (a *FileAggregator) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
 	defer close(a.gzipChan)
-	a.logger.Info("Starting file aggregator.", "start_index", a.nextIndexToWrite, "buffer_size", a.bufferHighWaterMark)
+	a.logger.Info("Starting file aggregator.", "start_index", a.nextIndexToWrite.Load(), "buffer_size", a.bufferHighWaterMark)
 
 	stateSaveTicker := time.NewTicker(a.stateSaveInterval)
 	defer stateSaveTicker.Stop()
@@ -75,6 +75,19 @@ func (a *FileAggregator) Run(ctx context.Context, wg *sync.WaitGroup) {
 				a.shutdown()
 				return
 			}
+			
+			// Skip entries that are before our start point
+			// This happens when we download aligned pages but start from a misaligned index
+			currentNextIndex := a.nextIndexToWrite.Load()
+			if entry.LogIndex < currentNextIndex {
+				a.logger.Debug("Skipping entry before start index", 
+					"entry_index", entry.LogIndex, 
+					"next_index_to_write", currentNextIndex)
+				// Return the buffer to the pool to free memory
+				bufferPool.Put(entry.Buffer)
+				continue
+			}
+			
 			a.pendingEntries[entry.LogIndex] = entry
 			a.pendingBufferSize.Store(int64(len(a.pendingEntries))) // <-- UPDATE atomic counter
 
@@ -96,7 +109,8 @@ func (a *FileAggregator) getReceiveChannel() <-chan *FormattedEntry {
 
 func (a *FileAggregator) flushBuffer() {
 	for {
-		entry, found := a.pendingEntries[a.nextIndexToWrite]
+		nextIndex := a.nextIndexToWrite.Load()
+		entry, found := a.pendingEntries[nextIndex]
 		if !found {
 			break // The next sequential entry isn't available yet.
 		}
@@ -123,8 +137,8 @@ func (a *FileAggregator) flushBuffer() {
 
 		// Update state and clean up the processed entry
 		a.lastProcessedIndex.Store(entry.LogIndex)
-		delete(a.pendingEntries, a.nextIndexToWrite)
-		a.nextIndexToWrite++
+		delete(a.pendingEntries, nextIndex)
+		a.nextIndexToWrite.Store(nextIndex + 1)
 		a.pendingBufferSize.Store(int64(len(a.pendingEntries)))
 
 		// --- NEW: Check if this entry completes a batch file ---
@@ -159,7 +173,7 @@ func (a *FileAggregator) shutdown() {
 
 	a.saveState()
 	if len(a.pendingEntries) > 0 {
-		a.logger.Error("Aggregator shut down with pending entries in buffer, resulting in lost data", "count", len(a.pendingEntries), "next_needed", a.nextIndexToWrite)
+		a.logger.Error("Aggregator shut down with pending entries in buffer, resulting in lost data", "count", len(a.pendingEntries), "next_needed", a.nextIndexToWrite.Load())
 	}
 	a.logger.Info("File aggregator shut down.")
 }
@@ -184,4 +198,11 @@ func (a *FileAggregator) LastSavedIndex() uint64 {
 // It is safe to call from other goroutines.
 func (a *FileAggregator) PendingBufferSize() int64 {
 	return a.pendingBufferSize.Load()
+}
+
+// GetNextDownloadIndex returns the next index that should be downloaded.
+// This accounts for the current processing position and any pending entries.
+// It is safe to call from other goroutines.
+func (a *FileAggregator) GetNextDownloadIndex() uint64 {
+	return a.nextIndexToWrite.Load()
 }

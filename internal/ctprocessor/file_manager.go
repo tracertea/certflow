@@ -19,7 +19,6 @@ type FileManager interface {
 	GetDiskSpace(path string) (DiskSpaceInfo, error)
 	CheckDiskSpaceThreshold(path string, thresholdBytes int64) (bool, error)
 	MonitorDiskSpace(path string, thresholdBytes int64, callback func(DiskSpaceInfo)) error
-
 }
 
 // DiskSpaceInfo contains disk space information
@@ -41,7 +40,6 @@ type FileManagerConfig struct {
 	// Disk space monitoring
 	DiskSpaceThresholdBytes int64         `json:"disk_space_threshold_bytes"`
 	DiskSpaceCheckInterval  time.Duration `json:"disk_space_check_interval"`
-
 }
 
 // DefaultFileManager implements the FileManager interface
@@ -239,7 +237,6 @@ func (fm *DefaultFileManager) MonitorDiskSpace(path string, thresholdBytes int64
 
 	return nil
 }
-
 
 // generateOutputFileName generates an output filename based on the S3 key
 func (fm *DefaultFileManager) generateOutputFileName(s3Key, format string) string {

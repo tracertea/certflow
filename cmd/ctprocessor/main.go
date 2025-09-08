@@ -1,16 +1,19 @@
 package main
 
 import (
-	"fmt"
-	"os"
+    "fmt"
+    "net/http"
+    _ "net/http/pprof"
+    "os"
 
-	"github.com/spf13/cobra"
+    "github.com/spf13/cobra"
 )
 
 var (
-	version = "1.0.0"
-	commit  = "dev"
-	date    = "unknown"
+    version = "1.0.0"
+    commit  = "dev"
+    date    = "unknown"
+    pprofAddr string
 )
 
 var rootCmd = &cobra.Command{
@@ -42,10 +45,23 @@ Examples:
 }
 
 func init() {
-	rootCmd.AddCommand(processCmd)
-	rootCmd.AddCommand(processS3Cmd)
-	rootCmd.AddCommand(infoCmd)
-	rootCmd.AddCommand(versionCmd)
+    rootCmd.AddCommand(processCmd)
+    rootCmd.AddCommand(processS3Cmd)
+    rootCmd.AddCommand(infoCmd)
+    rootCmd.AddCommand(versionCmd)
+
+    rootCmd.PersistentFlags().StringVar(&pprofAddr, "pprof", "", "Enable pprof at address (e.g., :6060)")
+    rootCmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+        if pprofAddr != "" {
+            go func() {
+                // Serve pprof on the default mux
+                if err := http.ListenAndServe(pprofAddr, nil); err != nil {
+                    fmt.Fprintf(os.Stderr, "pprof server error: %v\n", err)
+                }
+            }()
+            fmt.Fprintf(os.Stderr, "pprof listening on %s\n", pprofAddr)
+        }
+    }
 }
 
 func main() {

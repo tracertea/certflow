@@ -243,10 +243,10 @@ func TestCertificateParser_ExtractDomainMappings(t *testing.T) {
 		checkMapping func([]DomainMapping) bool
 	}{
 		{
-			name:      "nil certificate",
-			cert:      nil,
-			wantErr:   true,
-			errMsg:    "certificate is nil",
+			name:    "nil certificate",
+			cert:    nil,
+			wantErr: true,
+			errMsg:  "certificate is nil",
 		},
 		{
 			name:      "certificate with CN and organization",
@@ -422,11 +422,11 @@ func createTestCertificateWithNames(t testing.TB, cn string, sans []string, org 
 		Subject: pkix.Name{
 			CommonName: cn,
 		},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(365 * 24 * time.Hour),
-		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:     sans,
+		NotBefore:   time.Now(),
+		NotAfter:    time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage:    x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:    sans,
 	}
 
 	if org != "" {

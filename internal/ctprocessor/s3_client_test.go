@@ -184,11 +184,11 @@ func (m *mockBody) Close() error {
 
 func TestNewAWSS3Client(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// This test will fail in environments without AWS credentials
 	// but demonstrates the interface
 	_, err := NewAWSS3Client(ctx, "us-east-1", "test-bucket")
-	
+
 	// We expect this to either succeed or fail with a credential error
 	// The important thing is that the function doesn't panic
 	if err != nil {
@@ -276,11 +276,11 @@ func TestMockS3Client_ListObjectsV2(t *testing.T) {
 				if aws.ToString(params.Bucket) != tt.bucket {
 					t.Errorf("Expected bucket %s, got %s", tt.bucket, aws.ToString(params.Bucket))
 				}
-				
+
 				if tt.prefix != "" && aws.ToString(params.Prefix) != tt.prefix {
 					t.Errorf("Expected prefix %s, got %s", tt.prefix, aws.ToString(params.Prefix))
 				}
-				
+
 				if tt.continuationToken != "" && aws.ToString(params.ContinuationToken) != tt.continuationToken {
 					t.Errorf("Expected continuation token %s, got %s", tt.continuationToken, aws.ToString(params.ContinuationToken))
 				}
@@ -328,14 +328,14 @@ func TestMockS3Client_ListObjectsV2(t *testing.T) {
 
 func TestMockS3Client_DownloadFile(t *testing.T) {
 	tests := []struct {
-		name         string
-		bucket       string
-		key          string
-		localPath    string
-		mockContent  string
-		mockError    error
-		expectError  bool
-		expectFile   bool
+		name        string
+		bucket      string
+		key         string
+		localPath   string
+		mockContent string
+		mockError   error
+		expectError bool
+		expectFile  bool
 	}{
 		{
 			name:        "successful download",
@@ -378,7 +378,7 @@ func TestMockS3Client_DownloadFile(t *testing.T) {
 				if aws.ToString(params.Bucket) != tt.bucket {
 					t.Errorf("Expected bucket %s, got %s", tt.bucket, aws.ToString(params.Bucket))
 				}
-				
+
 				if aws.ToString(params.Key) != tt.key {
 					t.Errorf("Expected key %s, got %s", tt.key, aws.ToString(params.Key))
 				}
@@ -475,7 +475,7 @@ func TestMockS3Client_GetObjectAttributes(t *testing.T) {
 				if aws.ToString(params.Bucket) != tt.bucket {
 					t.Errorf("Expected bucket %s, got %s", tt.bucket, aws.ToString(params.Bucket))
 				}
-				
+
 				if aws.ToString(params.Key) != tt.key {
 					t.Errorf("Expected key %s, got %s", tt.key, aws.ToString(params.Key))
 				}
@@ -514,7 +514,7 @@ func TestMockS3Client_GetObjectAttributes(t *testing.T) {
 
 func TestS3Client_ContextCancellation(t *testing.T) {
 	client := NewMockS3Client()
-	
+
 	// Test context cancellation for ListObjectsV2
 	t.Run("ListObjectsV2 context cancellation", func(t *testing.T) {
 		client.mockAPI.ListObjectsV2Func = func(ctx context.Context, params *s3.ListObjectsV2Input, optFns ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
@@ -555,7 +555,7 @@ func TestS3Client_ContextCancellation(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Nanosecond)
 		defer cancel()
-		
+
 		// Wait for timeout
 		time.Sleep(1 * time.Millisecond)
 

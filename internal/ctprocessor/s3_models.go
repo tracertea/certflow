@@ -62,7 +62,7 @@ type S3ProcessingStats struct {
 	TotalProcessTime   time.Duration `json:"total_process_time"`
 	AverageFileSize    int64         `json:"average_file_size"`
 	DownloadThroughput float64       `json:"download_throughput"` // MB/s
-	TotalBytes         int64         `json:"total_bytes"`        // Total bytes downloaded
+	TotalBytes         int64         `json:"total_bytes"`         // Total bytes downloaded
 	TotalCertificates  int64         `json:"total_certificates"`  // Total certificates processed
 }
 
@@ -155,7 +155,7 @@ func (s3c *S3Config) Validate() error {
 	if s3c.FileManagerConfig.CacheDir == "" {
 		s3c.FileManagerConfig.SetDefaults()
 	}
-	
+
 	// Validate File Manager Configuration
 	if err := s3c.FileManagerConfig.Validate(); err != nil {
 		return fmt.Errorf("file manager config validation failed: %w", err)
@@ -184,9 +184,9 @@ func (s3c *S3Config) SetDefaults() {
 	if s3c.WorkerCount == 0 {
 		s3c.WorkerCount = 3
 	}
-	
+
 	if s3c.ProcessingWorkerCount == 0 {
-		s3c.ProcessingWorkerCount = 8  // Default to 8 processing workers for better throughput
+		s3c.ProcessingWorkerCount = 8 // Default to 8 processing workers for better throughput
 	}
 
 	if s3c.RetryLimit == 0 {

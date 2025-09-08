@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -23,6 +24,7 @@ type Config struct {
 
 	OutputDir            string
 	Continuous           bool
+	StartIndex           *uint64 // Optional override for start index (nil means use saved state)
 	StateSaveTicker      time.Duration
 	Proxies              []string
 	LogFile              string
@@ -36,6 +38,7 @@ type Config struct {
 func Load() (*Config, error) {
 	cfg := &Config{}
 	var proxies stringSlice
+	var startIndexFlag uint64
 
 	// New required flag for the log list JSON
 	flag.StringVar(&cfg.LogConfigPath, "log-config", "", "Path to the log list JSON configuration file (required).")
@@ -43,6 +46,7 @@ func Load() (*Config, error) {
 	// Global flags
 	flag.StringVar(&cfg.OutputDir, "output-dir", "./certflow_output", "Directory to save batch files, state, and lock file.")
 	flag.BoolVar(&cfg.Continuous, "continuous", true, "Run continuously, polling for new certificates.")
+	flag.Uint64Var(&startIndexFlag, "start-index", 0, "Override the start index instead of using saved state (e.g., --start-index=1000000).")
 	flag.DurationVar(&cfg.StateSaveTicker, "state-save-interval", 10*time.Second, "How often to save progress.")
 	flag.StringVar(&cfg.LogFile, "log-file", "debug.log", "Name of the log file to write to within the output directory. Set to empty to disable.")
 	flag.Var(&proxies, "proxies", "Comma-separated list of HTTP/S proxies to use (e.g., http://p1:8080,http://p2:8080).")
@@ -53,6 +57,19 @@ func Load() (*Config, error) {
 
 	flag.Parse()
 	cfg.Proxies = proxies
+
+	// Check if start-index was explicitly provided in command line
+	startIndexProvided := false
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "-start-index") || strings.HasPrefix(arg, "--start-index") {
+			startIndexProvided = true
+			break
+		}
+	}
+	
+	if startIndexProvided {
+		cfg.StartIndex = &startIndexFlag
+	}
 
 	if cfg.LogConfigPath == "" {
 		return nil, fmt.Errorf("-log-config flag is required")

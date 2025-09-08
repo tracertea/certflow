@@ -364,7 +364,7 @@ func TestFileHandler_WithRealData(t *testing.T) {
 		if processedCount > maxProcess {
 			return nil // Stop processing after maxProcess entries
 		}
-		
+
 		// Validate the parsed entry
 		if entry.SequenceNumber < 0 {
 			return fmt.Errorf("invalid sequence number: %d", entry.SequenceNumber)
@@ -372,7 +372,7 @@ func TestFileHandler_WithRealData(t *testing.T) {
 		if len(entry.CertificateData) == 0 {
 			return fmt.Errorf("empty certificate data")
 		}
-		
+
 		t.Logf("Processed entry %d with %d bytes of certificate data", entry.SequenceNumber, len(entry.CertificateData))
 		return nil
 	}

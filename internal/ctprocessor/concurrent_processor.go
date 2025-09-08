@@ -1,11 +1,12 @@
 package ctprocessor
 
 import (
-	"context"
-	"fmt"
-	"log"
-	"sync"
-	"time"
+    "context"
+    "fmt"
+    "log"
+    "os"
+    "sync"
+    "time"
 )
 
 // minInt returns the minimum of two integers
@@ -40,87 +41,116 @@ func NewConcurrentProcessor(logger *log.Logger) *ConcurrentProcessor {
 
 // ProcessFileWithWorkers processes a file using concurrent workers
 func (cp *ConcurrentProcessor) ProcessFileWithWorkers(config Config) error {
-	// Validate configuration
-	if err := config.Validate(); err != nil {
-		return fmt.Errorf("invalid configuration: %v", err)
-	}
+    _, err := cp.ProcessFileWithWorkersStats(config)
+    return err
+}
 
-	cp.logger.Printf("Starting concurrent processing: %s -> %s (workers: %d, batch: %d)",
-		config.InputPath, config.OutputPath, config.WorkerCount, config.BatchSize)
+// ProcessFileWithWorkersStats processes a file and returns detailed stats
+func (cp *ConcurrentProcessor) ProcessFileWithWorkersStats(config Config) (*ProcessingStats, error) {
+    // Validate configuration
+    if err := config.Validate(); err != nil {
+        return nil, fmt.Errorf("invalid configuration: %v", err)
+    }
 
-	// Initialize statistics
-	stats := &ProcessingStats{
-		StartTime: time.Now(),
-	}
+    // (quiet) suppress noisy start log; final summary or S3 manager prints consolidated line
 
-	// Create output writer
-	writer, err := cp.factory.CreateWriter(config.OutputPath, config.OutputFormat)
-	if err != nil {
-		return fmt.Errorf("failed to create output writer: %v", err)
-	}
-	defer writer.Close()
+    // Initialize statistics
+    stats := &ProcessingStats{
+        StartTime: time.Now(),
+    }
 
-	// Set stats for JSON writer if applicable
-	if jsonWriter, ok := writer.(*JSONWriter); ok {
-		jsonWriter.SetStats(stats)
-	}
+    // Create output writer
+    writer, err := cp.factory.CreateWriter(config.OutputPath, config.OutputFormat)
+    if err != nil {
+        return nil, fmt.Errorf("failed to create output writer: %v", err)
+    }
+    defer writer.Close()
 
-	// Create worker pool
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+    // Set stats for JSON writer if applicable
+    if jsonWriter, ok := writer.(*JSONWriter); ok {
+        jsonWriter.SetStats(stats)
+    }
 
-	// Create channels for work distribution
-	entryChannel := make(chan *CertificateEntry, config.BatchSize)
-	resultChannel := make(chan WorkerResult, config.BatchSize)
+    // Create worker pool
+    ctx, cancel := context.WithCancel(context.Background())
+    defer cancel()
 
-	// Start workers
-	var workerWg sync.WaitGroup
-	for i := 0; i < config.WorkerCount; i++ {
-		workerWg.Add(1)
-		go cp.worker(ctx, i, entryChannel, resultChannel, &workerWg)
-	}
+    // Create channels for work distribution
+    entryChannel := make(chan *CertificateEntry, config.BatchSize)
+    resultChannel := make(chan WorkerResult, config.BatchSize)
 
-	// Start result collector
-	var collectorWg sync.WaitGroup
-	collectorWg.Add(1)
-	go cp.resultCollector(ctx, resultChannel, writer, stats, &collectorWg)
+    // Start workers
+    var workerWg sync.WaitGroup
+    for i := 0; i < config.WorkerCount; i++ {
+        workerWg.Add(1)
+        go cp.worker(ctx, i, entryChannel, resultChannel, &workerWg)
+    }
 
-	// Process file and send entries to workers
-	err = cp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
-		select {
-		case entryChannel <- entry:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	})
+    // Start result collector
+    var collectorWg sync.WaitGroup
+    collectorWg.Add(1)
+    go cp.resultCollector(ctx, resultChannel, writer, stats, &collectorWg)
 
-	// Close entry channel to signal workers to finish
-	close(entryChannel)
+    // Process file and send entries to workers, measuring read wall time
+    readStart := time.Now()
+    perr := cp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
+        select {
+        case entryChannel <- entry:
+            return nil
+        case <-ctx.Done():
+            return ctx.Err()
+        }
+    })
+    readWall := time.Since(readStart)
 
-	// Wait for workers to complete
-	workerWg.Wait()
+    // Close entry channel to signal workers to finish
+    close(entryChannel)
 
-	// Close result channel to signal collector to finish
-	close(resultChannel)
+    // Wait for workers to complete
+    workerWg.Wait()
 
-	// Wait for collector to complete
-	collectorWg.Wait()
+    // Close result channel to signal collector to finish
+    close(resultChannel)
 
-	if err != nil {
-		return fmt.Errorf("failed to process file: %v", err)
-	}
+    // Wait for collector to complete
+    collectorWg.Wait()
 
-	// Update final statistics
-	stats.UpdateDuration()
+    if perr != nil {
+        return nil, fmt.Errorf("failed to process file: %v", perr)
+    }
 
-	// Set final stats for JSON writer
-	if jsonWriter, ok := writer.(*JSONWriter); ok {
-		jsonWriter.SetStats(stats)
-	}
+    // Update final statistics
+    stats.UpdateDuration()
+    stats.ReadDuration = readWall
+    // Derive parse wall time so phases sum to total
+    parseWall := stats.Duration - stats.ReadDuration - stats.WriteDuration
+    if parseWall < 0 {
+        parseWall = 0
+    }
+    stats.ParseDuration = parseWall
 
-	cp.logger.Printf("Concurrent processing completed: %s", stats.String())
-	return nil
+    // Set final stats for JSON writer
+    if jsonWriter, ok := writer.(*JSONWriter); ok {
+        jsonWriter.SetStats(stats)
+    }
+
+    if !config.SuppressSummary {
+        // In concurrent mode, summed parse time across workers may exceed wall time.
+        // Clamp readDur to zero to avoid negative values in logs.
+        readDur := stats.Duration - stats.ParseDuration - stats.WriteDuration
+        if readDur < 0 {
+            readDur = 0
+        }
+        // Try to fetch file size for context (best-effort)
+        var fileSizeMB float64
+        if info, err := os.Stat(config.InputPath); err == nil {
+            fileSizeMB = float64(info.Size()) / (1024 * 1024)
+        }
+        cp.logger.Printf("Processed: %s (%.1f MB) - %s | phases: read=%v parse=%v write=%v",
+            config.InputPath, fileSizeMB, stats.String(), readDur, stats.ParseDuration, stats.WriteDuration)
+    }
+
+    return stats, nil
 }
 
 // ProcessBatchWithWorkers processes multiple files using concurrent workers
@@ -236,9 +266,10 @@ func (cp *ConcurrentProcessor) ProcessBatchWithWorkers(inputPaths []string, conf
 
 // WorkerResult represents the result of processing a certificate entry
 type WorkerResult struct {
-	Mappings []DomainMapping
-	Error    error
-	WorkerID int
+    Mappings []DomainMapping
+    Error    error
+    WorkerID int
+    ParseDur time.Duration
 }
 
 // fileWorker processes files from the file task channel and sends entries to the entry channel
@@ -291,14 +322,17 @@ func (cp *ConcurrentProcessor) worker(ctx context.Context, workerID int, entryCh
 				return
 			}
 
-			// Process the certificate entry
-			mappings, err := cp.certParser.ProcessCertificateWithRecovery(entry)
+            // Process the certificate entry and time parse/extract
+            start := time.Now()
+            mappings, err := cp.certParser.ProcessCertificateWithRecovery(entry)
+            parseDur := time.Since(start)
 
-			result := WorkerResult{
-				Mappings: mappings,
-				Error:    err,
-				WorkerID: workerID,
-			}
+            result := WorkerResult{
+                Mappings: mappings,
+                Error:    err,
+                WorkerID: workerID,
+                ParseDur: parseDur,
+            }
 
 			select {
 			case resultChannel <- result:
@@ -321,13 +355,15 @@ func (cp *ConcurrentProcessor) resultCollector(ctx context.Context, resultChanne
 
 	for {
 		select {
-		case result, ok := <-resultChannel:
-			if !ok {
-				// Channel closed, collector should exit
-				return
-			}
+        case result, ok := <-resultChannel:
+            if !ok {
+                // Channel closed, collector should exit
+                return
+            }
 
-			stats.AddProcessed()
+            stats.AddProcessed()
+
+            // For wall-time accounting, do not accumulate per-worker parse CPU time
 
 			if result.Error != nil {
 				stats.AddError()
@@ -336,18 +372,20 @@ func (cp *ConcurrentProcessor) resultCollector(ctx context.Context, resultChanne
 				continue
 			}
 
-			if len(result.Mappings) > 0 {
-				if err := writer.WriteBatch(result.Mappings); err != nil {
-					cp.logger.Printf("Error: Failed to write mappings from worker %d: %v",
-						result.WorkerID, err)
-					stats.AddError()
-					continue
-				}
-				stats.AddSuccess()
-			} else {
-				// No mappings found (e.g., no organization)
-				stats.AddSuccess()
-			}
+            if len(result.Mappings) > 0 {
+                wstart := time.Now()
+                if err := writer.WriteBatch(result.Mappings); err != nil {
+                    cp.logger.Printf("Error: Failed to write mappings from worker %d: %v",
+                        result.WorkerID, err)
+                    stats.AddError()
+                    continue
+                }
+                stats.AddWriteDuration(time.Since(wstart))
+                stats.AddSuccess()
+            } else {
+                // No mappings found (e.g., no organization)
+                stats.AddSuccess()
+            }
 
 		case <-ctx.Done():
 			// Context cancelled, exit

@@ -64,45 +64,45 @@ func loadConfigFromEnv(config *CLIConfig) {
 	if val := os.Getenv("CTPROCESSOR_INPUT"); val != "" {
 		config.Input = val
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_INPUT_FILES"); val != "" {
 		config.InputFiles = strings.Split(val, ",")
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_OUTPUT"); val != "" {
 		config.Output = val
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_FORMAT"); val != "" {
 		config.Format = val
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_WORKERS"); val != "" {
 		if workers, err := strconv.Atoi(val); err == nil {
 			config.Workers = workers
 		}
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_BATCH_SIZE"); val != "" {
 		if batchSize, err := strconv.Atoi(val); err == nil {
 			config.BatchSize = batchSize
 		}
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_LOG_LEVEL"); val != "" {
 		config.LogLevel = val
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_MAX_ERRORS"); val != "" {
 		if maxErrors, err := strconv.ParseInt(val, 10, 64); err == nil {
 			config.MaxErrors = maxErrors
 		}
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_CONCURRENT"); val != "" {
 		config.Concurrent = strings.ToLower(val) == "true"
 	}
-	
+
 	if val := os.Getenv("CTPROCESSOR_SHOW_PROGRESS"); val != "" {
 		config.ShowProgress = strings.ToLower(val) == "true"
 	}
@@ -118,7 +118,7 @@ func (c *CLIConfig) ToProcessorConfig() ctprocessor.Config {
 		BatchSize:    c.BatchSize,
 		LogLevel:     c.LogLevel,
 	}
-	
+
 	config.SetDefaults()
 	return config
 }
@@ -129,7 +129,7 @@ func (c *CLIConfig) SaveConfig(filePath string) error {
 	if err != nil {
 		return err
 	}
-	
+
 	return os.WriteFile(filePath, data, 0644)
 }
 
@@ -141,30 +141,30 @@ func (c *CLIConfig) Validate() error {
 		// Directory input will be handled by the process command logic
 		// so we don't need to validate it here
 	}
-	
+
 	if c.Output == "" {
 		return fmt.Errorf("output path is required")
 	}
-	
+
 	if c.Format != "json" && c.Format != "jsonl" && c.Format != "csv" && c.Format != "txt" {
 		return fmt.Errorf("format must be one of: json, jsonl, csv, txt")
 	}
-	
+
 	if c.Workers <= 0 {
 		return fmt.Errorf("workers must be greater than 0")
 	}
-	
+
 	if c.BatchSize <= 0 {
 		return fmt.Errorf("batch_size must be greater than 0")
 	}
-	
+
 	if c.LogLevel != "debug" && c.LogLevel != "info" && c.LogLevel != "warn" && c.LogLevel != "error" {
 		return fmt.Errorf("log_level must be one of: debug, info, warn, error")
 	}
-	
+
 	if c.MaxErrors <= 0 {
 		return fmt.Errorf("max_errors must be greater than 0")
 	}
-	
+
 	return nil
 }

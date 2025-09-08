@@ -131,11 +131,11 @@ func TestConcurrentProcessor_ProcessBatchWithWorkers(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		inputPaths  []string
-		config      Config
-		wantErr     bool
-		errMsg      string
+		name       string
+		inputPaths []string
+		config     Config
+		wantErr    bool
+		errMsg     string
 	}{
 		{
 			name:       "valid concurrent batch processing",
@@ -180,7 +180,7 @@ func TestConcurrentProcessor_ProcessBatchWithWorkers(t *testing.T) {
 
 func TestWorkerPool(t *testing.T) {
 	cp := NewConcurrentProcessor(nil)
-	
+
 	// Test worker pool creation
 	wp := NewWorkerPool(cp, 2, 10)
 	if wp == nil {
@@ -287,7 +287,7 @@ func TestBackpressureController(t *testing.T) {
 // Helper function to create test gzip files for concurrent testing
 func createTestGzipFileForConcurrent(t *testing.T, dir, filename string, lines []string) string {
 	filePath := filepath.Join(dir, filename)
-	
+
 	file, err := os.Create(filePath)
 	if err != nil {
 		t.Fatalf("Failed to create test file: %v", err)

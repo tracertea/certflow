@@ -153,11 +153,11 @@ func TestStreamingProcessor_ProcessBatch(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		inputPaths  []string
-		config      Config
-		wantErr     bool
-		errMsg      string
+		name       string
+		inputPaths []string
+		config     Config
+		wantErr    bool
+		errMsg     string
 	}{
 		{
 			name:       "valid batch processing",
@@ -222,10 +222,10 @@ func TestStreamingProcessor_GetFileInfo(t *testing.T) {
 	})
 
 	tests := []struct {
-		name     string
-		filePath string
-		wantErr  bool
-		errMsg   string
+		name      string
+		filePath  string
+		wantErr   bool
+		errMsg    string
 		wantCount int64
 	}{
 		{
@@ -294,7 +294,7 @@ func TestProgressReporter(t *testing.T) {
 	stats := &ProcessingStats{
 		TotalProcessed:   10000,
 		SuccessfulParsed: 9500,
-		Errors:          500,
+		Errors:           500,
 	}
 
 	pr2.Report(stats)
@@ -304,7 +304,7 @@ func TestProgressReporter(t *testing.T) {
 // Helper function to create test gzip files
 func createTestGzipFile(t *testing.T, dir, filename string, lines []string) string {
 	filePath := filepath.Join(dir, filename)
-	
+
 	file, err := os.Create(filePath)
 	if err != nil {
 		t.Fatalf("Failed to create test file: %v", err)

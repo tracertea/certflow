@@ -47,6 +47,4 @@ type S3Manager interface {
 	GetProcessingStats() S3ProcessingStats
 }
 
-
-
 // Core data structures are defined in models.go

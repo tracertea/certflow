@@ -49,14 +49,14 @@ type mockDownloadManager struct {
 
 func (m *mockDownloadManager) DownloadFiles(objects []S3Object, config DownloadConfig) <-chan DownloadResult {
 	resultsChan := make(chan DownloadResult, len(m.results))
-	
+
 	go func() {
 		defer close(resultsChan)
 		for _, result := range m.results {
 			resultsChan <- result
 		}
 	}()
-	
+
 	return resultsChan
 }
 
@@ -112,7 +112,7 @@ func (m *mockStateTracker) GetFailedCount() int {
 }
 
 type mockFileProcessor struct {
-	processError error
+	processError   error
 	processedFiles []string
 }
 
@@ -134,13 +134,13 @@ func (m *mockFileProcessor) ProcessBatch(inputPaths []string, config Config) err
 
 // mockFileManager implements FileManager for testing
 type mockFileManager struct {
-	createCacheDirCalled       bool
-	cleanupFileCalled          bool
-	cleanupCacheDirCalled      bool
-	getDiskSpaceCalled         bool
+	createCacheDirCalled          bool
+	cleanupFileCalled             bool
+	cleanupCacheDirCalled         bool
+	getDiskSpaceCalled            bool
 	checkDiskSpaceThresholdCalled bool
-	monitorDiskSpaceCalled     bool
-	shouldError                bool
+	monitorDiskSpaceCalled        bool
+	shouldError                   bool
 }
 
 func (m *mockFileManager) CreateCacheDirectory(path string) error {
@@ -196,7 +196,6 @@ func (m *mockFileManager) MonitorDiskSpace(path string, thresholdBytes int64, ca
 	}
 	return nil
 }
-
 
 func TestNewS3Manager(t *testing.T) {
 	fileDiscovery := &mockFileDiscovery{}
@@ -260,13 +259,13 @@ func TestNewS3Manager_NilLogger(t *testing.T) {
 
 func TestS3Manager_ListFiles(t *testing.T) {
 	tests := []struct {
-		name           string
-		bucket         string
-		prefix         string
-		mockObjects    []S3Object
-		mockError      error
-		expectedCount  int
-		expectedError  bool
+		name          string
+		bucket        string
+		prefix        string
+		mockObjects   []S3Object
+		mockError     error
+		expectedCount int
+		expectedError bool
 	}{
 		{
 			name:   "successful listing",
@@ -363,7 +362,7 @@ func TestS3Manager_ProcessS3Bucket_SuccessfulWorkflow(t *testing.T) {
 	}
 
 	fileDiscovery := &mockFileDiscovery{objects: mockObjects}
-	
+
 	downloadResults := []DownloadResult{
 		{
 			Object:    mockObjects[0],
@@ -378,7 +377,7 @@ func TestS3Manager_ProcessS3Bucket_SuccessfulWorkflow(t *testing.T) {
 			Duration:  time.Second,
 		},
 	}
-	
+
 	// Create mock downloaded files
 	for _, result := range downloadResults {
 		if err := os.WriteFile(result.LocalPath, []byte("test data"), 0644); err != nil {
@@ -459,7 +458,7 @@ func TestS3Manager_ProcessS3Bucket_WithSkippedFiles(t *testing.T) {
 	}
 
 	fileDiscovery := &mockFileDiscovery{objects: mockObjects}
-	
+
 	// Only one file will be downloaded (the other is already processed)
 	downloadResults := []DownloadResult{
 		{
@@ -469,21 +468,21 @@ func TestS3Manager_ProcessS3Bucket_WithSkippedFiles(t *testing.T) {
 			Duration:  time.Second,
 		},
 	}
-	
+
 	// Create mock downloaded file
 	if err := os.WriteFile(downloadResults[0].LocalPath, []byte("test data"), 0644); err != nil {
 		t.Fatalf("Failed to create mock file: %v", err)
 	}
 
 	downloadManager := &mockDownloadManager{results: downloadResults}
-	
+
 	// State tracker with one file already processed
 	stateTracker := &mockStateTracker{
 		processedFiles: map[string]bool{
 			"data/file1.gz:etag1": true,
 		},
 	}
-	
+
 	fileProcessor := &mockFileProcessor{}
 
 	manager := NewS3Manager(fileDiscovery, downloadManager, stateTracker, fileProcessor, &mockFileManager{}, nil)
@@ -497,13 +496,13 @@ func TestS3Manager_ProcessS3Bucket_WithSkippedFiles(t *testing.T) {
 		TimeoutSeconds:         60,
 		CacheDir:               tempDir,
 		CleanupAfterProcessing: false,
-FileManagerConfig: FileManagerConfig{
-CacheDir:                tempDir,
-CleanupAfterProcessing:  false,
-MaxCacheAge:             24 * time.Hour,
-DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
-DiskSpaceCheckInterval:  5 * time.Minute,
-},
+		FileManagerConfig: FileManagerConfig{
+			CacheDir:                tempDir,
+			CleanupAfterProcessing:  false,
+			MaxCacheAge:             24 * time.Hour,
+			DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
+			DiskSpaceCheckInterval:  5 * time.Minute,
+		},
 		ProcessorConfig: Config{
 			InputPath:    "", // Will be set per file
 			OutputPath:   filepath.Join(tempDir, "output.json"),
@@ -549,7 +548,7 @@ func TestS3Manager_ProcessS3Bucket_DownloadFailures(t *testing.T) {
 	}
 
 	fileDiscovery := &mockFileDiscovery{objects: mockObjects}
-	
+
 	// One successful download, one failed
 	downloadResults := []DownloadResult{
 		{
@@ -566,7 +565,7 @@ func TestS3Manager_ProcessS3Bucket_DownloadFailures(t *testing.T) {
 			Duration:  time.Second * 5,
 		},
 	}
-	
+
 	// Create mock downloaded file for successful download
 	if err := os.WriteFile(downloadResults[0].LocalPath, []byte("test data"), 0644); err != nil {
 		t.Fatalf("Failed to create mock file: %v", err)
@@ -587,13 +586,13 @@ func TestS3Manager_ProcessS3Bucket_DownloadFailures(t *testing.T) {
 		TimeoutSeconds:         60,
 		CacheDir:               tempDir,
 		CleanupAfterProcessing: false,
-FileManagerConfig: FileManagerConfig{
-CacheDir:                tempDir,
-CleanupAfterProcessing:  false,
-MaxCacheAge:             24 * time.Hour,
-DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
-DiskSpaceCheckInterval:  5 * time.Minute,
-},
+		FileManagerConfig: FileManagerConfig{
+			CacheDir:                tempDir,
+			CleanupAfterProcessing:  false,
+			MaxCacheAge:             24 * time.Hour,
+			DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
+			DiskSpaceCheckInterval:  5 * time.Minute,
+		},
 		ProcessorConfig: Config{
 			InputPath:    "", // Will be set per file
 			OutputPath:   filepath.Join(tempDir, "output.json"),
@@ -647,7 +646,7 @@ func TestS3Manager_ProcessS3Bucket_ProcessingFailures(t *testing.T) {
 	}
 
 	fileDiscovery := &mockFileDiscovery{objects: mockObjects}
-	
+
 	downloadResults := []DownloadResult{
 		{
 			Object:    mockObjects[0],
@@ -656,7 +655,7 @@ func TestS3Manager_ProcessS3Bucket_ProcessingFailures(t *testing.T) {
 			Duration:  time.Second,
 		},
 	}
-	
+
 	// Create mock downloaded file
 	if err := os.WriteFile(downloadResults[0].LocalPath, []byte("test data"), 0644); err != nil {
 		t.Fatalf("Failed to create mock file: %v", err)
@@ -664,7 +663,7 @@ func TestS3Manager_ProcessS3Bucket_ProcessingFailures(t *testing.T) {
 
 	downloadManager := &mockDownloadManager{results: downloadResults}
 	stateTracker := &mockStateTracker{}
-	
+
 	// File processor that fails
 	fileProcessor := &mockFileProcessor{
 		processError: errors.New("processing failed"),
@@ -681,13 +680,13 @@ func TestS3Manager_ProcessS3Bucket_ProcessingFailures(t *testing.T) {
 		TimeoutSeconds:         60,
 		CacheDir:               tempDir,
 		CleanupAfterProcessing: false,
-FileManagerConfig: FileManagerConfig{
-CacheDir:                tempDir,
-CleanupAfterProcessing:  false,
-MaxCacheAge:             24 * time.Hour,
-DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
-DiskSpaceCheckInterval:  5 * time.Minute,
-},
+		FileManagerConfig: FileManagerConfig{
+			CacheDir:                tempDir,
+			CleanupAfterProcessing:  false,
+			MaxCacheAge:             24 * time.Hour,
+			DiskSpaceThresholdBytes: 1024 * 1024 * 1024,
+			DiskSpaceCheckInterval:  5 * time.Minute,
+		},
 		ProcessorConfig: Config{
 			InputPath:    "", // Will be set per file
 			OutputPath:   filepath.Join(tempDir, "output.json"),

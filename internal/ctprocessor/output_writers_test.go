@@ -130,9 +130,9 @@ func TestJSONWriter(t *testing.T) {
 	stats := &ProcessingStats{
 		TotalProcessed:   2,
 		SuccessfulParsed: 2,
-		Errors:          0,
-		StartTime:       time.Now(),
-		Duration:        time.Second,
+		Errors:           0,
+		StartTime:        time.Now(),
+		Duration:         time.Second,
 	}
 	writer.SetStats(stats)
 
@@ -156,7 +156,7 @@ func TestJSONWriter(t *testing.T) {
 
 	// Parse JSON to verify structure
 	var output struct {
-		Mappings []DomainMapping   `json:"mappings"`
+		Mappings []DomainMapping  `json:"mappings"`
 		Stats    *ProcessingStats `json:"stats"`
 	}
 

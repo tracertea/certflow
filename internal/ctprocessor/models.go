@@ -26,21 +26,26 @@ type DomainMapping struct {
 
 // ProcessingStats tracks processing statistics
 type ProcessingStats struct {
-	TotalProcessed   int64
-	SuccessfulParsed int64
-	Errors           int64
-	StartTime        time.Time
-	Duration         time.Duration
+    TotalProcessed   int64
+    SuccessfulParsed int64
+    Errors           int64
+    StartTime        time.Time
+    Duration         time.Duration
+    // Wall-clock timings (not CPU-summed)
+    ReadDuration  time.Duration // gzip+scan phase (wall time)
+    ParseDuration time.Duration // derived: Duration - ReadDuration - WriteDuration
+    WriteDuration time.Duration // time spent in writer calls (collector)
 }
 
 // Config holds configuration parameters
 type Config struct {
-	InputPath    string
-	OutputPath   string
-	OutputFormat string // "json", "csv", "txt"
-	WorkerCount  int
-	BatchSize    int
-	LogLevel     string
+    InputPath    string
+    OutputPath   string
+    OutputFormat string // "json", "csv", "txt"
+    WorkerCount  int
+    BatchSize    int
+    LogLevel     string
+    SuppressSummary bool
 }
 
 // Validate validates the configuration parameters
@@ -142,13 +147,20 @@ func (ps *ProcessingStats) AddSuccess() {
 
 // AddError increments the error count
 func (ps *ProcessingStats) AddError() {
-	ps.Errors++
+    ps.Errors++
 }
 
 // UpdateDuration updates the processing duration
 func (ps *ProcessingStats) UpdateDuration() {
-	ps.Duration = time.Since(ps.StartTime)
+    ps.Duration = time.Since(ps.StartTime)
 }
+
+// AddParseDuration adds time spent parsing/extracting certificates
+// Deprecated: ParseDuration is computed as wall time; do not add directly.
+func (ps *ProcessingStats) AddParseDuration(d time.Duration) { ps.ParseDuration += d }
+
+// AddWriteDuration adds time spent writing outputs
+func (ps *ProcessingStats) AddWriteDuration(d time.Duration) { ps.WriteDuration += d }
 
 // SuccessRate returns the success rate as a percentage
 func (ps *ProcessingStats) SuccessRate() float64 {

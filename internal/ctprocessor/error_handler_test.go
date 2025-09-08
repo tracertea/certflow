@@ -11,7 +11,7 @@ import (
 
 func TestNewErrorHandler(t *testing.T) {
 	stats := &ProcessingStats{}
-	
+
 	// Test with nil logger
 	eh1 := NewErrorHandler(nil, stats, 100)
 	if eh1 == nil {
@@ -82,7 +82,7 @@ func TestErrorHandler_HandleError(t *testing.T) {
 			}
 
 			shouldContinue := eh.HandleError(tt.err, tt.errorType, tt.context, tt.sequenceNum)
-			
+
 			if shouldContinue != tt.wantContinue {
 				t.Errorf("HandleError() shouldContinue = %v, want %v", shouldContinue, tt.wantContinue)
 			}
@@ -174,7 +174,7 @@ func TestErrorHandler_Reset(t *testing.T) {
 
 func TestProcessingError(t *testing.T) {
 	cause := errors.New("underlying error")
-	
+
 	// Test with sequence number
 	pe1 := ProcessingError{
 		Type:        ErrorTypeParsing,
@@ -244,10 +244,10 @@ func TestErrorClassifier_ClassifyError(t *testing.T) {
 	ec := NewErrorClassifier()
 
 	tests := []struct {
-		name     string
-		err      error
-		context  string
-		want     ErrorType
+		name    string
+		err     error
+		context string
+		want    ErrorType
 	}{
 		{
 			name:    "file not found error",
@@ -420,7 +420,7 @@ func TestErrorSummary_String_NoErrors(t *testing.T) {
 
 	result := summary.String()
 	expected := "No errors encountered"
-	
+
 	if result != expected {
 		t.Errorf("ErrorSummary.String() for no errors = %v, want %v", result, expected)
 	}
@@ -431,21 +431,21 @@ func TestErrorSummary_String_NoErrors(t *testing.T) {
 func TestNewS3ErrorHandler(t *testing.T) {
 	stats := &ProcessingStats{}
 	logger := log.New(os.Stdout, "TEST: ", log.LstdFlags)
-	
+
 	s3eh := NewS3ErrorHandler(logger, stats, 100)
-	
+
 	if s3eh == nil {
 		t.Fatal("NewS3ErrorHandler() returned nil")
 	}
-	
+
 	if s3eh.ErrorHandler == nil {
 		t.Error("NewS3ErrorHandler() should embed ErrorHandler")
 	}
-	
+
 	if len(s3eh.retryConfigs) == 0 {
 		t.Error("NewS3ErrorHandler() should initialize retry configs")
 	}
-	
+
 	// Check that S3-specific retry configs are set
 	expectedTypes := []ErrorType{ErrorTypeS3Access, ErrorTypeS3Download, ErrorTypeS3State, ErrorTypeNetwork}
 	for _, errorType := range expectedTypes {
@@ -457,7 +457,7 @@ func TestNewS3ErrorHandler(t *testing.T) {
 
 func TestS3ErrorHandler_HandleS3Error(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name      string
 		err       error
@@ -501,7 +501,7 @@ func TestS3ErrorHandler_HandleS3Error(t *testing.T) {
 			want:      ErrorActionRetry,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.HandleS3Error(tt.err, tt.operation)
@@ -514,13 +514,13 @@ func TestS3ErrorHandler_HandleS3Error(t *testing.T) {
 
 func TestS3ErrorHandler_HandleDownloadError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	object := S3Object{
 		Key:  "test/file.gz",
 		Size: 1024,
 		ETag: "abc123",
 	}
-	
+
 	tests := []struct {
 		name    string
 		err     error
@@ -564,7 +564,7 @@ func TestS3ErrorHandler_HandleDownloadError(t *testing.T) {
 			want:    ErrorActionSkip,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.HandleDownloadError(tt.err, tt.object, tt.attempt)
@@ -577,7 +577,7 @@ func TestS3ErrorHandler_HandleDownloadError(t *testing.T) {
 
 func TestS3ErrorHandler_HandleProcessingError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name     string
 		err      error
@@ -609,7 +609,7 @@ func TestS3ErrorHandler_HandleProcessingError(t *testing.T) {
 			want:     ErrorActionSkip,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.HandleProcessingError(tt.err, tt.filePath)
@@ -622,7 +622,7 @@ func TestS3ErrorHandler_HandleProcessingError(t *testing.T) {
 
 func TestS3ErrorHandler_HandleStateError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name string
 		err  error
@@ -654,7 +654,7 @@ func TestS3ErrorHandler_HandleStateError(t *testing.T) {
 			want: ErrorActionSkip,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.HandleStateError(tt.err)
@@ -667,7 +667,7 @@ func TestS3ErrorHandler_HandleStateError(t *testing.T) {
 
 func TestS3ErrorHandler_GetRetryDelay(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name      string
 		attempt   int
@@ -693,8 +693,8 @@ func TestS3ErrorHandler_GetRetryDelay(t *testing.T) {
 			name:      "max delay reached",
 			attempt:   10,
 			errorType: ErrorTypeS3Access,
-			wantMin:   27 * time.Second,  // 30s - 10% jitter
-			wantMax:   33 * time.Second,  // 30s + 10% jitter
+			wantMin:   27 * time.Second, // 30s - 10% jitter
+			wantMax:   33 * time.Second, // 30s + 10% jitter
 		},
 		{
 			name:      "unknown error type",
@@ -704,7 +704,7 @@ func TestS3ErrorHandler_GetRetryDelay(t *testing.T) {
 			wantMax:   2200 * time.Millisecond, // Default config with backoff
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			delay := s3eh.GetRetryDelay(tt.attempt, tt.errorType)
@@ -717,7 +717,7 @@ func TestS3ErrorHandler_GetRetryDelay(t *testing.T) {
 
 func TestS3ErrorHandler_IsRetryableError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name      string
 		err       error
@@ -773,7 +773,7 @@ func TestS3ErrorHandler_IsRetryableError(t *testing.T) {
 			want:      false,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.IsRetryableError(tt.err, tt.errorType)
@@ -786,68 +786,68 @@ func TestS3ErrorHandler_IsRetryableError(t *testing.T) {
 
 func TestS3ErrorHandler_GetTroubleshootingMessage(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
-		name      string
-		err       error
-		errorType ErrorType
+		name         string
+		err          error
+		errorType    ErrorType
 		wantContains []string
 	}{
 		{
-			name:      "nil error",
-			err:       nil,
-			errorType: ErrorTypeS3Access,
+			name:         "nil error",
+			err:          nil,
+			errorType:    ErrorTypeS3Access,
 			wantContains: []string{},
 		},
 		{
-			name:      "S3 access denied",
-			err:       errors.New("AccessDenied: Access Denied"),
-			errorType: ErrorTypeS3Access,
+			name:         "S3 access denied",
+			err:          errors.New("AccessDenied: Access Denied"),
+			errorType:    ErrorTypeS3Access,
 			wantContains: []string{"AWS credentials", "IAM permissions", "s3:GetObject"},
 		},
 		{
-			name:      "S3 bucket not found",
-			err:       errors.New("NoSuchBucket: The specified bucket does not exist"),
-			errorType: ErrorTypeS3Access,
+			name:         "S3 bucket not found",
+			err:          errors.New("NoSuchBucket: The specified bucket does not exist"),
+			errorType:    ErrorTypeS3Access,
 			wantContains: []string{"bucket name", "correct", "region"},
 		},
 		{
-			name:      "download timeout",
-			err:       errors.New("connection timeout"),
-			errorType: ErrorTypeS3Download,
+			name:         "download timeout",
+			err:          errors.New("connection timeout"),
+			errorType:    ErrorTypeS3Download,
 			wantContains: []string{"timeout", "network", "large file"},
 		},
 		{
-			name:      "rate limiting",
-			err:       errors.New("SlowDown: Please reduce your request rate"),
-			errorType: ErrorTypeS3Download,
+			name:         "rate limiting",
+			err:          errors.New("SlowDown: Please reduce your request rate"),
+			errorType:    ErrorTypeS3Download,
 			wantContains: []string{"throttling", "back off", "concurrent"},
 		},
 		{
-			name:      "state corruption",
-			err:       errors.New("state file corruption detected"),
-			errorType: ErrorTypeS3State,
+			name:         "state corruption",
+			err:          errors.New("state file corruption detected"),
+			errorType:    ErrorTypeS3State,
 			wantContains: []string{"corrupted", "deleting", "rebuild"},
 		},
 		{
-			name:      "memory error",
-			err:       errors.New("out of memory"),
-			errorType: ErrorTypeMemory,
+			name:         "memory error",
+			err:          errors.New("out of memory"),
+			errorType:    ErrorTypeMemory,
 			wantContains: []string{"memory", "batch size", "workers"},
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.GetTroubleshootingMessage(tt.err, tt.errorType)
-			
+
 			if tt.err == nil {
 				if got != "" {
 					t.Errorf("GetTroubleshootingMessage() for nil error = %v, want empty string", got)
 				}
 				return
 			}
-			
+
 			for _, want := range tt.wantContains {
 				if !strings.Contains(strings.ToLower(got), strings.ToLower(want)) {
 					t.Errorf("GetTroubleshootingMessage() = %v, should contain %v", got, want)
@@ -859,7 +859,7 @@ func TestS3ErrorHandler_GetTroubleshootingMessage(t *testing.T) {
 
 func TestErrorClassifier_ClassifyS3Error(t *testing.T) {
 	ec := NewErrorClassifier()
-	
+
 	tests := []struct {
 		name    string
 		err     error
@@ -909,7 +909,7 @@ func TestErrorClassifier_ClassifyS3Error(t *testing.T) {
 			want:    ErrorTypeFile,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ec.ClassifyError(tt.err, tt.context)
@@ -931,7 +931,7 @@ func TestErrorAction_String(t *testing.T) {
 		{ErrorActionWait, "WAIT"},
 		{ErrorAction(999), "UNKNOWN"}, // Invalid action
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			if got := tt.action.String(); got != tt.want {
@@ -950,7 +950,7 @@ func TestS3ErrorType_String(t *testing.T) {
 		{ErrorTypeS3Download, "S3_DOWNLOAD"},
 		{ErrorTypeS3State, "S3_STATE"},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			if got := tt.errorType.String(); got != tt.want {
@@ -962,7 +962,7 @@ func TestS3ErrorType_String(t *testing.T) {
 
 func TestRecoveryStrategy_S3Errors(t *testing.T) {
 	rs := NewRecoveryStrategy()
-	
+
 	tests := []struct {
 		name         string
 		err          error
@@ -1004,14 +1004,14 @@ func TestRecoveryStrategy_S3Errors(t *testing.T) {
 			wantAction:   RecoveryActionRetryWithDelay,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shouldRetry := rs.ShouldRetry(tt.err, tt.context, tt.attemptCount)
 			if shouldRetry != tt.wantRetry {
 				t.Errorf("ShouldRetry() = %v, want %v", shouldRetry, tt.wantRetry)
 			}
-			
+
 			action := rs.GetRecoveryAction(tt.err, tt.context)
 			if action != tt.wantAction {
 				t.Errorf("GetRecoveryAction() = %v, want %v", action, tt.wantAction)
@@ -1022,7 +1022,7 @@ func TestRecoveryStrategy_S3Errors(t *testing.T) {
 
 func TestS3ErrorHandler_isRateLimitError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name string
 		err  error
@@ -1059,7 +1059,7 @@ func TestS3ErrorHandler_isRateLimitError(t *testing.T) {
 			want: false,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.isRateLimitError(tt.err)
@@ -1072,7 +1072,7 @@ func TestS3ErrorHandler_isRateLimitError(t *testing.T) {
 
 func TestS3ErrorHandler_isAuthenticationError(t *testing.T) {
 	s3eh := NewS3ErrorHandler(nil, &ProcessingStats{}, 100)
-	
+
 	tests := []struct {
 		name string
 		err  error
@@ -1114,7 +1114,7 @@ func TestS3ErrorHandler_isAuthenticationError(t *testing.T) {
 			want: false,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := s3eh.isAuthenticationError(tt.err)

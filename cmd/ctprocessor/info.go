@@ -61,7 +61,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 
 	for i, filePath := range filePaths {
 		fmt.Printf("File %d/%d: %s\n", i+1, totalFiles, filePath)
-		
+
 		// Get file info
 		info, err := sp.GetFileInfo(filePath)
 		if err != nil {
@@ -70,7 +70,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 		}
 
 		fmt.Printf("  📊 Certificates: %d\n", info.LineCount)
-		
+
 		// Get file size
 		if stat, err := os.Stat(filePath); err == nil {
 			fmt.Printf("  💾 File size: %s\n", formatBytes(stat.Size()))
@@ -91,12 +91,12 @@ func runInfo(cmd *cobra.Command, args []string) error {
 		fmt.Printf("=======\n")
 		fmt.Printf("Files processed: %d/%d\n", successfulFiles, totalFiles)
 		fmt.Printf("Total certificates: %s\n", formatNumber(totalCertificates))
-		
+
 		if successfulFiles > 1 {
 			avgCerts := totalCertificates / int64(successfulFiles)
 			fmt.Printf("Average per file: %s\n", formatNumber(avgCerts))
 		}
-		
+
 		totalEstimatedSeconds := float64(totalCertificates) / 100000.0 * 3.0
 		fmt.Printf("Total estimated processing time: %s\n", formatDuration(totalEstimatedSeconds))
 	}

@@ -394,31 +394,31 @@ func TestProcessingStats_ZeroDivision(t *testing.T) {
 
 func TestNewProcessingState(t *testing.T) {
 	state := NewProcessingState()
-	
+
 	if state == nil {
 		t.Fatal("Expected non-nil ProcessingState")
 	}
-	
+
 	if state.ProcessedFiles == nil {
 		t.Error("Expected ProcessedFiles map to be initialized")
 	}
-	
+
 	if state.FailedFiles == nil {
 		t.Error("Expected FailedFiles map to be initialized")
 	}
-	
+
 	if state.Version != "1.0" {
 		t.Errorf("Expected Version to be '1.0', got '%s'", state.Version)
 	}
-	
+
 	if state.LastUpdated.IsZero() {
 		t.Error("Expected LastUpdated to be set")
 	}
-	
+
 	if len(state.ProcessedFiles) != 0 {
 		t.Error("Expected ProcessedFiles map to be empty initially")
 	}
-	
+
 	if len(state.FailedFiles) != 0 {
 		t.Error("Expected FailedFiles map to be empty initially")
 	}
@@ -498,16 +498,16 @@ func TestProcessingState_Validate(t *testing.T) {
 
 func TestProcessingState_GetCounts(t *testing.T) {
 	state := NewProcessingState()
-	
+
 	// Initially should have zero counts
 	if count := state.GetProcessedCount(); count != 0 {
 		t.Errorf("Expected initial processed count to be 0, got %d", count)
 	}
-	
+
 	if count := state.GetFailedCount(); count != 0 {
 		t.Errorf("Expected initial failed count to be 0, got %d", count)
 	}
-	
+
 	// Add some files
 	state.ProcessedFiles["key1"] = FileState{
 		Key:         "key1",
@@ -515,14 +515,14 @@ func TestProcessingState_GetCounts(t *testing.T) {
 		Size:        1024,
 		ProcessedAt: time.Now(),
 	}
-	
+
 	state.ProcessedFiles["key2"] = FileState{
 		Key:         "key2",
 		ETag:        "etag2",
 		Size:        2048,
 		ProcessedAt: time.Now(),
 	}
-	
+
 	state.FailedFiles["key3"] = FileState{
 		Key:         "key3",
 		ETag:        "etag3",
@@ -530,12 +530,12 @@ func TestProcessingState_GetCounts(t *testing.T) {
 		ProcessedAt: time.Now(),
 		ErrorMsg:    "test error",
 	}
-	
+
 	// Check counts
 	if count := state.GetProcessedCount(); count != 2 {
 		t.Errorf("Expected processed count to be 2, got %d", count)
 	}
-	
+
 	if count := state.GetFailedCount(); count != 1 {
 		t.Errorf("Expected failed count to be 1, got %d", count)
 	}

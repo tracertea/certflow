@@ -341,6 +341,8 @@ func (dm *DefaultDownloadManager) downloadWorker(workChan <-chan S3Object, resul
 	for obj := range workChan {
 		result := dm.downloadWithRetry(obj, config)
 
+		// No per-file download print here; consolidated logging happens after processing.
+
 		// Update stats
 		dm.statsMux.Lock()
 		dm.stats.AddDownload(result.Success, obj.Size, result.Duration, result.RetryCount)
@@ -619,7 +621,7 @@ func (dm *DefaultDownloadManager) defaultProgressDisplay(update ProgressUpdate) 
 		if update.Error != nil {
 			fmt.Printf("✗ %s failed: %v\n", update.Object.Key, update.Error)
 		} else {
-			fmt.Printf("✓ %s completed (%.2f MB/s)\n", update.Object.Key, update.TransferRate)
+			//fmt.Printf("✓ %s completed (%.2f MB/s)\n", update.Object.Key, update.TransferRate)
 		}
 	}
 }

@@ -1,13 +1,14 @@
 package ctprocessor
 
 import (
-	"crypto/x509"
-	"encoding/base64"
-	"fmt"
-	"strings"
+    "crypto/x509"
+    "encoding/base64"
+    "fmt"
+    "strings"
+    "sync"
 
-	"golang.org/x/net/idna"
-	"golang.org/x/net/publicsuffix"
+    "golang.org/x/net/idna"
+    "golang.org/x/net/publicsuffix"
 )
 
 // CertificateParser handles certificate decoding and parsing operations
@@ -76,13 +77,39 @@ func (cp *CertificateParser) ParseCertificateEntry(entry *CertificateEntry) erro
 
 var ascii = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
 
+// regCache caches results of domain normalization and eTLD+1 resolution.
+// Key uses a cheap normalized form to avoid computing IDNA when unnecessary.
+var regCache sync.Map // map[string]regCacheEntry
+
+type regCacheEntry struct {
+    ascii  string
+    etld1  string
+    errStr string // store error string to avoid retaining error types
+}
+
 func Registered(s string) (string, string, error) {
-	d, err := ascii.ToASCII(strings.Trim(strings.TrimPrefix(strings.ToLower(s), "*."), "."))
-	if err != nil {
-		return "", "", err
-	}
-	effectiveTLDPlusOne, err := publicsuffix.EffectiveTLDPlusOne(d)
-	return d, effectiveTLDPlusOne, err
+    // Cheap normalization for cache key (lowercase, trim wildcard and trailing dot)
+    key := strings.Trim(strings.TrimPrefix(strings.ToLower(s), "*."), ".")
+    if v, ok := regCache.Load(key); ok {
+        e := v.(regCacheEntry)
+        if e.errStr != "" {
+            return e.ascii, e.etld1, fmt.Errorf(e.errStr)
+        }
+        return e.ascii, e.etld1, nil
+    }
+
+    d, err := ascii.ToASCII(key)
+    if err != nil {
+        regCache.Store(key, regCacheEntry{errStr: err.Error()})
+        return "", "", err
+    }
+    etld1, err := publicsuffix.EffectiveTLDPlusOne(d)
+    if err != nil {
+        regCache.Store(key, regCacheEntry{ascii: d, errStr: err.Error()})
+        return d, "", err
+    }
+    regCache.Store(key, regCacheEntry{ascii: d, etld1: etld1})
+    return d, etld1, nil
 }
 
 // ExtractDomainMappings extracts domain mappings from a parsed X.509 certificate
@@ -102,7 +129,7 @@ func (cp *CertificateParser) ExtractDomainMappings(cert *x509.Certificate) ([]Do
 	subdomainMap := make(map[string]struct{})
 
 	errors := make([]error, 0)
-	
+
 	if cn := strings.TrimSpace(cert.Subject.CommonName); cn != "" {
 		normalizedCn, domain, err := Registered(cn)
 		if err != nil {

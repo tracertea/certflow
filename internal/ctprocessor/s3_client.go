@@ -24,7 +24,7 @@ type S3Client interface {
 type ListObjectsV2Output struct {
 	Objects               []S3Object
 	NextContinuationToken string
-	IsTruncated          bool
+	IsTruncated           bool
 }
 
 // ObjectAttributes represents S3 object attributes

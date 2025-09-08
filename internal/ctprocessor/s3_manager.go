@@ -242,10 +242,8 @@ func (sm *S3ManagerImpl) downloadFiles(objects []S3Object, config DownloadConfig
 	for result := range resultsChan {
 		results = append(results, result)
 
-		if result.Success {
-			totalBytes += result.Object.Size
-			sm.logger.Printf("Downloaded: %s (%d bytes) in %v",
-				result.Object.Key, result.Object.Size, result.Duration)
+        if result.Success {
+            totalBytes += result.Object.Size
 
 			// Increment wait group for each file sent to processing
 			processingWaitGroup.Add(1)
@@ -300,9 +298,8 @@ func (sm *S3ManagerImpl) downloadFiles(objects []S3Object, config DownloadConfig
 	return results, nil
 }
 
-
 // processFile processes a single downloaded file using concurrent processing
-func (sm *S3ManagerImpl) processFile(result DownloadResult, config S3Config) error {
+func (sm *S3ManagerImpl) processFile(result DownloadResult, config S3Config) (*ProcessingStats, error) {
 	// Create output path based on the S3 key
 	outputFileName := sm.generateOutputFileName(result.Object.Key, config.ProcessorConfig.OutputFormat)
 
@@ -328,25 +325,28 @@ func (sm *S3ManagerImpl) processFile(result DownloadResult, config S3Config) err
 
 	outputPath := filepath.Join(outputDir, outputFileName)
 
-	sm.logger.Printf("Processing file: %s -> %s", result.LocalPath, outputPath)
+    // (quiet) suppress noisy per-file start log; consolidated log printed after completion
 
-	// Create a concurrent processor for this file
-	concurrentProcessor := NewConcurrentProcessor(sm.logger)
+    // Create a concurrent processor for this file
+    concurrentProcessor := NewConcurrentProcessor(sm.logger)
 
 	// Create processing config for this file
 	processingConfig := config.ProcessorConfig
 	processingConfig.InputPath = result.LocalPath
 	processingConfig.OutputPath = outputPath
 
-	// Use 4 workers per file for optimal file I/O parallelization
-	processingConfig.WorkerCount = 4
+    // Use 4 workers per file for optimal file I/O parallelization
+    processingConfig.WorkerCount = 4
+    // Suppress per-file summary; we will log consolidated timings here
+    processingConfig.SuppressSummary = true
 
-	// Process the file with concurrent workers
-	if err := concurrentProcessor.ProcessFileWithWorkers(processingConfig); err != nil {
-		return fmt.Errorf("concurrent file processing failed: %w", err)
-	}
+    // Process the file with concurrent workers and collect stats
+    stats, err := concurrentProcessor.ProcessFileWithWorkersStats(processingConfig)
+    if err != nil {
+        return nil, fmt.Errorf("concurrent file processing failed: %w", err)
+    }
 
-	return nil
+    return stats, nil
 }
 
 // generateOutputFileName generates an output filename based on the S3 key
@@ -420,17 +420,14 @@ func (sm *S3ManagerImpl) processFileImmediatelyWithErrorHandling(result Download
 
 // processFileImmediatelyAfterDownload processes a single file right after download
 func (sm *S3ManagerImpl) processFileImmediatelyAfterDownload(result DownloadResult, s3Config S3Config) error {
-	// Track processing time for this file
-	processStartTime := time.Now()
-	
-	// Process the file
-	if err := sm.processFile(result, s3Config); err != nil {
-		return err
-	}
-	
-	// Update total processing time
-	processingDuration := time.Since(processStartTime)
-	sm.stats.UpdateProcessTime(processingDuration)
+    // Process the file and collect stats
+    stats, err := sm.processFile(result, s3Config)
+    if err != nil {
+        return err
+    }
+
+    // Update total processing time
+    sm.stats.UpdateProcessTime(stats.Duration)
 
 	// Clean up downloaded file if configured
 	if s3Config.CleanupAfterProcessing {
@@ -439,7 +436,21 @@ func (sm *S3ManagerImpl) processFileImmediatelyAfterDownload(result DownloadResu
 		}
 	}
 
-	return nil
+    // Consolidated per-file timings (download + processing phases)
+    readDur := stats.Duration - stats.ParseDuration - stats.WriteDuration
+    if readDur < 0 {
+        readDur = 0
+    }
+    sizeMB := float64(result.Object.Size) / (1024 * 1024)
+    dlSpeed := 0.0
+    if result.Duration > 0 {
+        dlSpeed = sizeMB / result.Duration.Seconds()
+    }
+    total := result.Duration + stats.Duration
+    sm.logger.Printf("File complete: key=%s size=%.2f MB download=%v (%.2f MB/s) process=%v read=%v parse=%v write=%v total=%v",
+        result.Object.Key, sizeMB, result.Duration, dlSpeed, stats.Duration, readDur, stats.ParseDuration, stats.WriteDuration, total)
+
+    return nil
 }
 
 // countSuccessfulDownloads counts successful downloads in results

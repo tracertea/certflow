@@ -150,7 +150,7 @@ func (eh *ErrorHandler) HandleError(err error, errorType ErrorType, context stri
 func (eh *ErrorHandler) logError(procError ProcessingError) {
 	// Determine log level based on error type and frequency
 	errorTypeCount := eh.errorsByType[procError.Type]
-	
+
 	switch procError.Type {
 	case ErrorTypeFile, ErrorTypeOutput:
 		// File and output errors are always critical
@@ -367,7 +367,7 @@ func NewRecoveryStrategy() *RecoveryStrategy {
 func (rs *RecoveryStrategy) ShouldRetry(err error, context string, attemptCount int) bool {
 	errorType := rs.classifier.ClassifyError(err, context)
 	maxRetries := rs.getMaxRetries(errorType)
-	
+
 	return attemptCount < maxRetries
 }
 
@@ -400,7 +400,7 @@ func (rs *RecoveryStrategy) getMaxRetries(errorType ErrorType) int {
 // GetRecoveryAction suggests an action to take for error recovery
 func (rs *RecoveryStrategy) GetRecoveryAction(err error, context string) RecoveryAction {
 	errorType := rs.classifier.ClassifyError(err, context)
-	
+
 	switch errorType {
 	case ErrorTypeMemory:
 		return RecoveryActionReduceLoad
@@ -514,7 +514,7 @@ type S3ErrorHandlerImpl struct {
 // NewS3ErrorHandler creates a new S3-specific error handler
 func NewS3ErrorHandler(logger *log.Logger, stats *ProcessingStats, maxErrors int64) *S3ErrorHandlerImpl {
 	baseHandler := NewErrorHandler(logger, stats, maxErrors)
-	
+
 	return &S3ErrorHandlerImpl{
 		ErrorHandler: baseHandler,
 		classifier:   NewErrorClassifier(),
@@ -562,27 +562,27 @@ func (s3eh *S3ErrorHandlerImpl) HandleS3Error(err error, operation string) Error
 	}
 
 	errorType := s3eh.classifyS3Error(err, operation)
-	
+
 	// Log the error with context
 	s3eh.HandleError(err, errorType, operation, -1)
-	
+
 	// Determine action based on error type and content
 	if s3eh.isRateLimitError(err) {
 		return ErrorActionWait
 	}
-	
+
 	if s3eh.isAuthenticationError(err) {
 		return ErrorActionFail
 	}
-	
+
 	if strings.Contains(strings.ToLower(err.Error()), "nosuchbucket") {
 		return ErrorActionFail
 	}
-	
+
 	if s3eh.isRetryableS3Error(err, errorType) {
 		return ErrorActionRetry
 	}
-	
+
 	return ErrorActionSkip
 }
 
@@ -594,23 +594,23 @@ func (s3eh *S3ErrorHandlerImpl) HandleDownloadError(err error, object S3Object, 
 
 	errorType := ErrorTypeS3Download
 	context := fmt.Sprintf("downloading %s (attempt %d)", object.Key, attempt)
-	
+
 	// Log the error
 	s3eh.HandleError(err, errorType, context, -1)
-	
+
 	// Check if we should retry based on attempt count and error type
 	config := s3eh.retryConfigs[errorType]
 	if attempt >= config.MaxRetries {
 		return ErrorActionFail
 	}
-	
+
 	if s3eh.isRetryableS3Error(err, errorType) {
 		if s3eh.isRateLimitError(err) {
 			return ErrorActionWait
 		}
 		return ErrorActionRetry
 	}
-	
+
 	return ErrorActionSkip
 }
 
@@ -622,10 +622,10 @@ func (s3eh *S3ErrorHandlerImpl) HandleProcessingError(err error, filePath string
 
 	errorType := s3eh.classifier.ClassifyError(err, "processing")
 	context := fmt.Sprintf("processing file %s", filePath)
-	
+
 	// Log the error
 	s3eh.HandleError(err, errorType, context, -1)
-	
+
 	// Processing errors are usually not retryable
 	switch errorType {
 	case ErrorTypeMemory:
@@ -651,19 +651,19 @@ func (s3eh *S3ErrorHandlerImpl) HandleStateError(err error) ErrorAction {
 
 	errorType := ErrorTypeS3State
 	context := "state management"
-	
+
 	// Log the error
 	s3eh.HandleError(err, errorType, context, -1)
-	
+
 	if s3eh.isRetryableS3Error(err, errorType) {
 		return ErrorActionRetry
 	}
-	
+
 	// State errors might be critical
 	if strings.Contains(strings.ToLower(err.Error()), "corruption") {
 		return ErrorActionFail
 	}
-	
+
 	return ErrorActionSkip
 }
 
@@ -679,21 +679,21 @@ func (s3eh *S3ErrorHandlerImpl) GetRetryDelay(attempt int, errorType ErrorType) 
 			JitterEnabled: true,
 		}
 	}
-	
+
 	// Calculate exponential backoff delay
 	delay := time.Duration(float64(config.InitialDelay) * math.Pow(config.BackoffFactor, float64(attempt)))
-	
+
 	// Cap at maximum delay
 	if delay > config.MaxDelay {
 		delay = config.MaxDelay
 	}
-	
+
 	// Add jitter if enabled
 	if config.JitterEnabled {
 		jitter := time.Duration(rand.Float64() * float64(delay) * 0.1) // 10% jitter
 		delay += jitter
 	}
-	
+
 	return delay
 }
 
@@ -709,7 +709,7 @@ func (s3eh *S3ErrorHandlerImpl) GetTroubleshootingMessage(err error, errorType E
 	}
 
 	errMsg := strings.ToLower(err.Error())
-	
+
 	switch errorType {
 	case ErrorTypeS3Access:
 		if strings.Contains(errMsg, "access denied") || strings.Contains(errMsg, "forbidden") {
@@ -725,7 +725,7 @@ func (s3eh *S3ErrorHandlerImpl) GetTroubleshootingMessage(err error, errorType E
 			return "S3 Region Mismatch: Ensure the specified region matches the bucket's actual region. Use 'aws s3api get-bucket-location --bucket <bucket-name>' to verify."
 		}
 		return "S3 Access Error: Verify your AWS credentials, bucket name, and region configuration. Check IAM permissions for S3 access."
-		
+
 	case ErrorTypeS3Download:
 		if strings.Contains(errMsg, "timeout") {
 			return "Download Timeout: The file download timed out. This may be due to large file size or slow network. Consider increasing timeout values or checking network connectivity."
@@ -740,7 +740,7 @@ func (s3eh *S3ErrorHandlerImpl) GetTroubleshootingMessage(err error, errorType E
 			return "S3 Object Not Found: The specified file no longer exists in the bucket. It may have been deleted or moved."
 		}
 		return "Download Error: File download from S3 failed. Check network connectivity and S3 service status. Retries will be attempted automatically."
-		
+
 	case ErrorTypeS3State:
 		if strings.Contains(errMsg, "permission") {
 			return "State File Permission Error: Cannot read/write state file. Check file permissions and ensure the directory is writable."
@@ -752,7 +752,7 @@ func (s3eh *S3ErrorHandlerImpl) GetTroubleshootingMessage(err error, errorType E
 			return "State File Lock Error: Another process may be using the state file. Ensure only one instance is running or check for stale lock files."
 		}
 		return "State Management Error: Error managing processing state. Check file permissions and disk space."
-		
+
 	case ErrorTypeNetwork:
 		if strings.Contains(errMsg, "dns") {
 			return "DNS Resolution Error: Cannot resolve S3 endpoint. Check your DNS configuration and internet connectivity."
@@ -761,13 +761,13 @@ func (s3eh *S3ErrorHandlerImpl) GetTroubleshootingMessage(err error, errorType E
 			return "Network Timeout: Request timed out. Check network connectivity and consider increasing timeout values."
 		}
 		return "Network Error: Network connectivity issue. Check internet connection and firewall settings."
-		
+
 	case ErrorTypeMemory:
 		return "Memory Error: Insufficient memory for operation. Consider reducing batch size, concurrent workers, or increasing available memory."
-		
+
 	case ErrorTypeFile:
 		return "File System Error: Local file system error. Check disk space, permissions, and file system health."
-		
+
 	default:
 		return fmt.Sprintf("Error: %s. Check logs for more details and consider retrying the operation.", err.Error())
 	}
@@ -781,7 +781,7 @@ func (s3eh *S3ErrorHandlerImpl) classifyS3Error(err error, operation string) Err
 
 	errMsg := strings.ToLower(err.Error())
 	opLower := strings.ToLower(operation)
-	
+
 	// S3 access errors
 	if strings.Contains(errMsg, "access denied") ||
 		strings.Contains(errMsg, "forbidden") ||
@@ -792,7 +792,7 @@ func (s3eh *S3ErrorHandlerImpl) classifyS3Error(err error, operation string) Err
 		strings.Contains(opLower, "access") {
 		return ErrorTypeS3Access
 	}
-	
+
 	// S3 download errors
 	if strings.Contains(errMsg, "no such key") ||
 		strings.Contains(errMsg, "download") ||
@@ -800,7 +800,7 @@ func (s3eh *S3ErrorHandlerImpl) classifyS3Error(err error, operation string) Err
 		strings.Contains(opLower, "get") {
 		return ErrorTypeS3Download
 	}
-	
+
 	// State management errors
 	if strings.Contains(opLower, "state") ||
 		strings.Contains(errMsg, "state") ||
@@ -808,7 +808,7 @@ func (s3eh *S3ErrorHandlerImpl) classifyS3Error(err error, operation string) Err
 		strings.Contains(errMsg, "corruption") {
 		return ErrorTypeS3State
 	}
-	
+
 	// Fall back to general classification
 	return s3eh.classifier.ClassifyError(err, operation)
 }
@@ -823,20 +823,20 @@ func (s3eh *S3ErrorHandlerImpl) isRetryableS3Error(err error, errorType ErrorTyp
 	if !exists {
 		return false
 	}
-	
+
 	errMsg := strings.ToLower(err.Error())
-	
+
 	// Check against retryable error patterns
 	for _, pattern := range config.RetryableErrors {
 		if strings.Contains(errMsg, strings.ToLower(pattern)) {
 			return true
 		}
 	}
-	
+
 	// Additional S3-specific retryable errors
 	retryablePatterns := []string{
 		"requesttimeout",
-		"serviceunavailable", 
+		"serviceunavailable",
 		"slowdown",
 		"internalerror",
 		"connection reset",
@@ -845,13 +845,13 @@ func (s3eh *S3ErrorHandlerImpl) isRetryableS3Error(err error, errorType ErrorTyp
 		"temporary failure",
 		"try again",
 	}
-	
+
 	for _, pattern := range retryablePatterns {
 		if strings.Contains(errMsg, pattern) {
 			return true
 		}
 	}
-	
+
 	return false
 }
 
@@ -860,7 +860,7 @@ func (s3eh *S3ErrorHandlerImpl) isRateLimitError(err error) bool {
 	if err == nil {
 		return false
 	}
-	
+
 	errMsg := strings.ToLower(err.Error())
 	return strings.Contains(errMsg, "slowdown") ||
 		strings.Contains(errMsg, "rate") ||
@@ -873,7 +873,7 @@ func (s3eh *S3ErrorHandlerImpl) isAuthenticationError(err error) bool {
 	if err == nil {
 		return false
 	}
-	
+
 	errMsg := strings.ToLower(err.Error())
 	return strings.Contains(errMsg, "access denied") ||
 		strings.Contains(errMsg, "forbidden") ||
