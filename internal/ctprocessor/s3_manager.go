@@ -11,6 +11,8 @@ import (
     "strings"
     "sync"
     "time"
+    "encoding/base64"
+    "crypto/x509"
 
     pgzip "github.com/klauspost/pgzip"
     "github.com/aws/aws-sdk-go-v2/aws"
@@ -589,12 +591,8 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
     // Wrap to measure network read time
     cr := &countingReader{r: body}
     var gz *pgzip.Reader
-    if config.PGZIPThreads > 0 {
-        // 1MB block size, 'blocks' controls readahead/concurrency.
-        gz, err = pgzip.NewReaderN(cr, 1<<20, config.PGZIPThreads)
-    } else {
-        gz, err = pgzip.NewReader(cr)
-    }
+    // Always use ReaderN so we can honor block size and threads (defaults set in config)
+    gz, err = pgzip.NewReaderN(cr, config.PGZIPBlockSize, config.PGZIPThreads)
     if err != nil {
         return fmt.Errorf("gzip reader init failed: %w", err)
     }
@@ -633,29 +631,48 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
     var writeDur time.Duration
     var processed int64
 
+    // Pooled buffer for base64 decode to reduce GC churn
+    var decodePool = sync.Pool{New: func() any { buf := make([]byte, 64*1024); return &buf }}
+
     for {
         bs, rerr := br.ReadBytes('\n')
         if len(bs) == 0 && rerr != nil {
             if rerr == io.EOF { break }
             return fmt.Errorf("error reading stream for %s: %v", obj.Key, rerr)
         }
-        // Trim CRLF
+        // Trim CRLF without allocating
         if len(bs) > 0 && bs[len(bs)-1] == '\n' { bs = bs[:len(bs)-1] }
         if len(bs) > 0 && bs[len(bs)-1] == '\r' { bs = bs[:len(bs)-1] }
         if len(bs) == 0 { if rerr == io.EOF { break }; continue }
 
         processed++
-        // Parse line -> entry
-        entry, perr := fh.ParseLine(string(bs))
+        // Parse line bytes
+        seq, certB64, perr := fh.ParseLineBytes(bs)
         if perr != nil { return fmt.Errorf("parse line: %w", perr) }
 
-        // Parse cert and extract mappings
-        if err := cp.ParseCertificateEntry(entry); err != nil {
-            stats.AddError(); continue
+        // Base64 decode using pooled buffer
+        // Estimate required size
+        decLen := base64.StdEncoding.DecodedLen(len(certB64))
+        p := decodePool.Get().(*[]byte)
+        buf := *p
+        if cap(buf) < decLen {
+            buf = make([]byte, decLen)
+        } else {
+            buf = buf[:decLen]
         }
-        mappings, merr := cp.ExtractDomainMappings(entry.ParsedCert)
+        n, derr := base64.StdEncoding.Decode(buf, certB64)
+        if derr != nil { stats.AddError(); decodePool.Put(p); continue }
+
+        // Parse cert directly
+        cert, xerr := x509.ParseCertificate(buf[:n])
+        // Return buffer to pool
+        *p = buf[:cap(buf)]
+        decodePool.Put(p)
+        if xerr != nil { stats.AddError(); continue }
+
+        mappings, merr := cp.ExtractDomainMappings(cert)
         if merr != nil { stats.AddError(); continue }
-        for i := range mappings { mappings[i].SequenceNum = entry.SequenceNumber }
+        for i := range mappings { mappings[i].SequenceNum = seq }
 
         if len(mappings) > 0 {
             w0 := time.Now()
@@ -685,6 +702,13 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
     if netTime <= 0 { netTime = time.Since(start) }
     mbps := (float64(netBytes) / (1024 * 1024)) / netTime.Seconds()
     total := time.Since(start)
+
+    // Update global stats/throughput for summary
+    sm.stats.TotalBytes += netBytes
+    sm.stats.UpdateDownloadTime(netTime)
+    sm.stats.UpdateProcessTime(stats.Duration)
+    sm.stats.CalculateDownloadThroughput(sm.stats.TotalBytes)
+
     sm.logger.Printf("File complete: key=%s size=%.2f MB download=%v (%.2f MB/s) process=%v read=%v parse=%v write=%v total=%v",
         obj.Key, sizeMB, netTime, mbps, stats.Duration, time.Duration(0), stats.ParseDuration, stats.WriteDuration, total)
 

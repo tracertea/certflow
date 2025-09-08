@@ -13,7 +13,7 @@ import (
 
 // FileHandler handles gzip file operations and line parsing
 type FileHandler struct {
-	lineRegex *regexp.Regexp
+    lineRegex *regexp.Regexp
 }
 
 // NewFileHandler creates a new FileHandler instance
@@ -145,6 +145,42 @@ func (fh *FileHandler) ParseLine(line string) (*CertificateEntry, error) {
     }
 
     return entry, nil
+}
+
+// ParseLineBytes parses a single line from a CT data file without allocating strings.
+// The expected format is: <digits><space(s)><base64>\n
+func (fh *FileHandler) ParseLineBytes(b []byte) (seq int64, certBase64 []byte, err error) {
+    // Trim spaces and control characters at ends
+    // Manually trim right side for speed
+    i := len(b) - 1
+    for i >= 0 && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') { i-- }
+    j := 0
+    for j <= i && (b[j] == ' ' || b[j] == '\t') { j++ }
+    if j > i { return 0, nil, fmt.Errorf("line is empty") }
+
+    // Find first whitespace separator
+    k := j
+    for ; k <= i; k++ {
+        c := b[k]
+        if c == ' ' || c == '\t' { break }
+        if c < '0' || c > '9' {
+            // Not a digit in sequence field
+            end := k + 1
+            if end > len(b) { end = len(b) }
+            return 0, nil, fmt.Errorf("line does not match expected format 'sequence_number certificate_data': %s", string(b[j:min(k+1, len(b))]))
+        }
+    }
+    if k <= j || k > i { // no space or empty number
+        return 0, nil, fmt.Errorf("line does not match expected format 'sequence_number certificate_data': %s", string(b[j:min(j+50, i+1)]))
+    }
+    // parse number
+    var n int64
+    for t := j; t < k; t++ { n = n*10 + int64(b[t]-'0') }
+    // skip spaces
+    u := k
+    for u <= i && (b[u] == ' ' || b[u] == '\t') { u++ }
+    if u > i { return 0, nil, fmt.Errorf("certificate data is empty") }
+    return n, b[u : i+1], nil
 }
 
 // ProcessFileLines processes a gzip file line by line, calling the provided handler for each parsed entry

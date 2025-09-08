@@ -35,6 +35,7 @@ var (
     s3StreamMode   bool
     s3StreamWorkers int
     s3PGZIPThreads  int
+    s3PGZIPBlockMB  int
 )
 
 // processS3Cmd represents the process-s3 command
@@ -93,6 +94,7 @@ func init() {
     processS3Cmd.Flags().BoolVar(&s3StreamMode, "s3-stream", false, "Enable in-memory streaming (no cache files)")
     processS3Cmd.Flags().IntVar(&s3StreamWorkers, "stream-workers", 4, "Number of files to stream concurrently")
     processS3Cmd.Flags().IntVar(&s3PGZIPThreads, "pgzip-threads", 0, "Threads for pgzip decompression (0=auto)")
+    processS3Cmd.Flags().IntVar(&s3PGZIPBlockMB, "pgzip-block-size-mb", 2, "pgzip block size in MiB (0=auto)")
 
 	processS3Cmd.MarkFlagRequired("bucket")
 	processS3Cmd.MarkFlagRequired("output")
@@ -137,6 +139,7 @@ func runProcessS3(cmd *cobra.Command, args []string) error {
         StreamMode:    s3StreamMode,
         StreamWorkers: s3StreamWorkers,
         PGZIPThreads:  s3PGZIPThreads,
+        PGZIPBlockSize: func() int { if s3PGZIPBlockMB <= 0 { return 2 << 20 }; return s3PGZIPBlockMB * 1024 * 1024 }(),
     }
 
 	// Set default state file if not provided

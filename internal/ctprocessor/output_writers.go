@@ -85,11 +85,10 @@ func NewJSONWriter(outputPath string) (*JSONWriter, error) {
 }
 
 type JSONLWriter struct {
-	outputPath string
-	file       *os.File
-	encoder    *json.Encoder
-	mappings   []DomainMapping
-	stats      *ProcessingStats
+    outputPath string
+    file       *os.File
+    encoder    *json.Encoder
+    stats      *ProcessingStats
 }
 
 func NewJSONLineWriter(outputPath string) (*JSONLWriter, error) {
@@ -98,13 +97,12 @@ func NewJSONLineWriter(outputPath string) (*JSONLWriter, error) {
 		return nil, fmt.Errorf("failed to create JSON output file %s: %v", outputPath, err)
 	}
 
-	writer := &JSONLWriter{
-		outputPath: outputPath,
-		file:       file,
-		encoder:    json.NewEncoder(file),
-		mappings:   make([]DomainMapping, 0),
-		stats:      &ProcessingStats{},
-	}
+    writer := &JSONLWriter{
+        outputPath: outputPath,
+        file:       file,
+        encoder:    json.NewEncoder(file),
+        stats:      &ProcessingStats{},
+    }
 
 	// Disable pretty printing for line-by-line output
 	writer.encoder.SetIndent("", "")
@@ -115,15 +113,14 @@ func NewJSONLineWriter(outputPath string) (*JSONLWriter, error) {
 }
 
 func (jlw *JSONLWriter) WriteMapping(mapping DomainMapping) error {
-	if err := mapping.Validate(); err != nil {
-		return fmt.Errorf("invalid mapping: %v", err)
-	}
-	jlw.mappings = append(jlw.mappings, mapping)
+    if err := mapping.Validate(); err != nil {
+        return fmt.Errorf("invalid mapping: %v", err)
+    }
 
-	// Write each mapping as a separate line
-	if err := jlw.encoder.Encode(mapping); err != nil {
-		return fmt.Errorf("failed to write JSONL record: %v", err)
-	}
+    // Write each mapping as a separate line
+    if err := jlw.encoder.Encode(mapping); err != nil {
+        return fmt.Errorf("failed to write JSONL record: %v", err)
+    }
 
 	return nil
 }
