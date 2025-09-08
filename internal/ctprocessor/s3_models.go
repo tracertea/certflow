@@ -1,9 +1,10 @@
 package ctprocessor
 
 import (
-	"fmt"
-	"strings"
-	"time"
+    "fmt"
+    "runtime"
+    "strings"
+    "time"
 )
 
 // S3Object represents an object in an S3 bucket
@@ -46,6 +47,7 @@ type S3Config struct {
     // Streaming (in-memory) processing
     StreamMode     bool `json:"stream_mode"`
     StreamWorkers  int  `json:"stream_workers"`
+    PGZIPThreads   int  `json:"pgzip_threads"`
 }
 
 // FilterCriteria defines criteria for filtering S3 objects
@@ -160,6 +162,9 @@ func (s3c *S3Config) Validate() error {
         if s3c.StreamWorkers <= 0 {
             return fmt.Errorf("stream_workers must be greater than 0 in stream mode")
         }
+        if s3c.PGZIPThreads < 0 {
+            return fmt.Errorf("pgzip_threads must be >= 0")
+        }
     }
 
 	// Set defaults for FileManagerConfig if not configured
@@ -228,8 +233,14 @@ func (s3c *S3Config) SetDefaults() {
     s3c.ProcessorConfig.SetDefaults()
 
     // Streaming defaults (disabled by default)
-    if s3c.StreamWorkers == 0 {
-        s3c.StreamWorkers = 4
+    if s3c.StreamWorkers == 0 { s3c.StreamWorkers = 4 }
+    // Auto-calc pgzip threads if unset: ~half of CPU, min 1, max 4
+    if s3c.PGZIPThreads == 0 {
+        n := runtime.GOMAXPROCS(0)
+        t := n / 2
+        if t < 1 { t = 1 }
+        if t > 4 { t = 4 }
+        s3c.PGZIPThreads = t
     }
 }
 

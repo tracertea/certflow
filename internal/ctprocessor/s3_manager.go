@@ -12,7 +12,7 @@ import (
     "sync"
     "time"
 
-    kpgzip "github.com/klauspost/compress/gzip"
+    pgzip "github.com/klauspost/pgzip"
     "github.com/aws/aws-sdk-go-v2/aws"
     "github.com/aws/aws-sdk-go-v2/config"
 )
@@ -586,7 +586,15 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
     defer body.Close()
 
     // Decompress
-    gz, err := kpgzip.NewReader(body)
+    // Wrap to measure network read time
+    cr := &countingReader{r: body}
+    var gz *pgzip.Reader
+    if config.PGZIPThreads > 0 {
+        // 1MB block size, 'blocks' controls readahead/concurrency.
+        gz, err = pgzip.NewReaderN(cr, 1<<20, config.PGZIPThreads)
+    } else {
+        gz, err = pgzip.NewReader(cr)
+    }
     if err != nil {
         return fmt.Errorf("gzip reader init failed: %w", err)
     }
@@ -671,12 +679,31 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
 
     // Log consolidated line
     sizeMB := float64(obj.Size) / (1024 * 1024)
-    downloadDur := time.Since(start) // in streaming, network time overlaps with processing
+    // Network-read-only metrics
+    netBytes := cr.n
+    netTime := cr.readTime
+    if netTime <= 0 { netTime = time.Since(start) }
+    mbps := (float64(netBytes) / (1024 * 1024)) / netTime.Seconds()
     total := time.Since(start)
     sm.logger.Printf("File complete: key=%s size=%.2f MB download=%v (%.2f MB/s) process=%v read=%v parse=%v write=%v total=%v",
-        obj.Key, sizeMB, downloadDur, sizeMB/downloadDur.Seconds(), stats.Duration, time.Duration(0), stats.ParseDuration, stats.WriteDuration, total)
+        obj.Key, sizeMB, netTime, mbps, stats.Duration, time.Duration(0), stats.ParseDuration, stats.WriteDuration, total)
 
     return nil
+}
+
+// countingReader measures bytes read and time spent inside Read calls.
+type countingReader struct {
+    r        io.Reader
+    n        int64
+    readTime time.Duration
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+    t0 := time.Now()
+    n, err := c.r.Read(p)
+    c.readTime += time.Since(t0)
+    c.n += int64(n)
+    return n, err
 }
 
 // loadAWSConfig loads AWS configuration with optional profile
