@@ -1,8 +1,11 @@
 package ctprocessor
 
 import (
+    "bufio"
+    kpgzip "github.com/klauspost/compress/gzip"
     "context"
     "fmt"
+    "io"
     "log"
     "os"
     "sync"
@@ -91,17 +94,69 @@ func (cp *ConcurrentProcessor) ProcessFileWithWorkersStats(config Config) (*Proc
     collectorWg.Add(1)
     go cp.resultCollector(ctx, resultChannel, writer, stats, &collectorWg)
 
-    // Process file and send entries to workers, measuring read wall time
-    readStart := time.Now()
-    perr := cp.fileHandler.ProcessFileLines(config.InputPath, func(entry *CertificateEntry) error {
-        select {
-        case entryChannel <- entry:
-            return nil
-        case <-ctx.Done():
-            return ctx.Err()
+    // Process file and send entries to workers, measuring read wall time without
+    // counting backpressure on the entry channel.
+    var readWall time.Duration
+    {
+        if err := cp.fileHandler.ValidateInputFile(config.InputPath); err != nil {
+            return nil, err
         }
-    })
-    readWall := time.Since(readStart)
+        file, err := os.Open(config.InputPath)
+        if err != nil {
+            return nil, fmt.Errorf("failed to open %s: %v", config.InputPath, err)
+        }
+        defer file.Close()
+
+        gz, err := gzipNewReader(file)
+        if err != nil {
+            return nil, err
+        }
+        defer gz.Close()
+
+        // Large buffer for line reads
+        const readerBufSize = 4 * 1024 * 1024
+        br := bufio.NewReaderSize(gz, readerBufSize)
+
+        lineNumber := 0
+        for {
+            t0 := time.Now()
+            bs, rerr := br.ReadBytes('\n')
+            t1 := time.Now()
+            readWall += t1.Sub(t0)
+            if len(bs) == 0 && rerr != nil {
+                if rerr == io.EOF {
+                    break
+                }
+                return nil, fmt.Errorf("error reading file %s: %v", config.InputPath, rerr)
+            }
+
+            // Trim newline and parse
+            // Avoid extra alloc by slicing bs; convert to string for ParseLine
+            // Note: we deliberately do not include this conversion in readWall beyond the read timing.
+            if len(bs) > 0 && bs[len(bs)-1] == '\n' {
+                bs = bs[:len(bs)-1]
+                if len(bs) > 0 && bs[len(bs)-1] == '\r' { bs = bs[:len(bs)-1] }
+            }
+            if len(bs) == 0 {
+                if rerr == io.EOF { break }
+                continue
+            }
+            lineNumber++
+
+            entry, perr := cp.fileHandler.ParseLine(string(bs))
+            if perr != nil {
+                return nil, fmt.Errorf("error parsing line %d: %v", lineNumber, perr)
+            }
+
+            select {
+            case entryChannel <- entry:
+            case <-ctx.Done():
+                return nil, ctx.Err()
+            }
+            if rerr == io.EOF { break }
+        }
+    }
+    var perr error
 
     // Close entry channel to signal workers to finish
     close(entryChannel)
@@ -518,3 +573,5 @@ func (bc *BackpressureController) GetUtilization() float64 {
 	defer bc.mutex.RUnlock()
 	return float64(bc.currentQueueSize) / float64(bc.maxQueueSize) * 100.0
 }
+// gzipNewReader is a small wrapper to allow swapping implementations if needed.
+func gzipNewReader(r io.Reader) (*kpgzip.Reader, error) { return kpgzip.NewReader(r) }

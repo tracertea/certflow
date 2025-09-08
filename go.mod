@@ -10,6 +10,7 @@ require (
 	github.com/gofrs/flock v0.12.1
 	github.com/google/certificate-transparency-go v1.3.2
 	github.com/json-iterator/go v1.1.12
+	github.com/klauspost/compress v1.18.0
 	github.com/spf13/cobra v1.9.1
 	golang.org/x/net v0.42.0
 )

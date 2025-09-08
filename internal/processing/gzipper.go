@@ -3,14 +3,14 @@
 package processing
 
 import (
-	"compress/gzip"
-	"context"
-	"fmt"
-	"io"
-	"log/slog"
-	"os"
-	"sync"
-	"time"
+    kpgzip "github.com/klauspost/compress/gzip"
+    "context"
+    "fmt"
+    "io"
+    "log/slog"
+    "os"
+    "sync"
+    "time"
 )
 
 // GZipper listens for file paths on a channel and compresses them in the background.
@@ -67,7 +67,7 @@ func (g *GZipper) compressFile(sourcePath string) {
 	}
 	defer destFile.Close()
 
-	gzipWriter := gzip.NewWriter(destFile)
+    gzipWriter := kpgzip.NewWriter(destFile)
 	bytesCopied, err := io.Copy(gzipWriter, sourceFile)
 	if err != nil {
 		g.logger.Error("Failed to compress data", "path", sourcePath, "error", err)

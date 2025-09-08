@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 
 	ct "github.com/google/certificate-transparency-go"
 	"github.com/google/certificate-transparency-go/tls"
@@ -97,17 +98,21 @@ func getFinalCertificateDer(entry ct.LeafEntry) ([]byte, error) {
 
 // FormattingWorkerPool manages a pool of goroutines that format raw download results.
 type FormattingWorkerPool struct {
-	logger        *slog.Logger
-	resultsChan   <-chan *network.DownloadResult
-	formattedChan chan<- *FormattedEntry
+	logger                      *slog.Logger
+	resultsChan                 <-chan *network.DownloadResult
+	missingResultsChan          <-chan *network.DownloadResult
+	formattedChan               chan<- *FormattedEntry
+	missingFormattedEntriesChan chan<- *FormattedEntry
 }
 
 // NewFormattingWorkerPool creates a new formatter pool.
-func NewFormattingWorkerPool(resultsChan <-chan *network.DownloadResult, formattedChan chan<- *FormattedEntry, logger *slog.Logger) *FormattingWorkerPool {
+func NewFormattingWorkerPool(resultsChan <-chan *network.DownloadResult, missingResultsChan <-chan *network.DownloadResult, formattedChan chan<- *FormattedEntry, missingFormattedEntriesChan chan<- *FormattedEntry, logger *slog.Logger) *FormattingWorkerPool {
 	return &FormattingWorkerPool{
-		logger:        logger.With("component", "formatter_pool"),
-		resultsChan:   resultsChan,
-		formattedChan: formattedChan,
+		logger:                      logger.With("component", "formatter_pool"),
+		resultsChan:                 resultsChan,
+		missingResultsChan:          missingResultsChan,
+		formattedChan:               formattedChan,
+		missingFormattedEntriesChan: missingFormattedEntriesChan,
 	}
 }
 
@@ -115,33 +120,92 @@ func NewFormattingWorkerPool(resultsChan <-chan *network.DownloadResult, formatt
 func (p *FormattingWorkerPool) Run(ctx context.Context, wg *sync.WaitGroup) {
 	defer wg.Done()
 	defer close(p.formattedChan)
+	defer close(p.missingFormattedEntriesChan)
 
 	numWorkers := runtime.NumCPU()
 	if numWorkers < 2 {
 		numWorkers = 2
 	}
-	p.logger.Info("Starting formatting worker pool.", "worker_count", numWorkers)
+	
+	// Reserve at least 2 workers for missing results to prevent deadlock
+	numMissingWorkers := 2
+	if numWorkers > 4 {
+		numMissingWorkers = numWorkers / 4 // Use 25% of workers for missing results
+	}
+	numRegularWorkers := numWorkers - numMissingWorkers
+	
+	p.logger.Info("Starting formatting worker pool.", "regular_workers", numRegularWorkers, "missing_workers", numMissingWorkers)
 
 	var workerWg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
+	
+	// Start dedicated workers for missing results
+	for i := 0; i < numMissingWorkers; i++ {
 		workerWg.Add(1)
-		go p.worker(ctx, &workerWg, i)
+		go p.missingWorker(ctx, &workerWg, i)
+	}
+	
+	// Start regular workers
+	for i := 0; i < numRegularWorkers; i++ {
+		workerWg.Add(1)
+		go p.worker(ctx, &workerWg, i + numMissingWorkers)
 	}
 
 	workerWg.Wait()
 	p.logger.Info("Formatting worker pool shut down.")
 }
 
+// missingWorker is a dedicated worker for processing missing results only
+func (p *FormattingWorkerPool) missingWorker(ctx context.Context, wg *sync.WaitGroup, id int) {
+	defer wg.Done()
+	p.logger.Info("Starting dedicated missing results formatter worker", "worker_id", id)
+
+	for {
+		select {
+		case result, ok := <-p.missingResultsChan:
+			if !ok {
+				p.logger.Info("Missing results channel closed for dedicated worker", "worker_id", id)
+				return
+			}
+			p.logger.Info("Dedicated missing worker received result", "start", result.Job.Start, "end", result.Job.End, "worker_id", id)
+			p.processResult(ctx, result, true)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (p *FormattingWorkerPool) worker(ctx context.Context, wg *sync.WaitGroup, id int) {
 	defer wg.Done()
 
 	for {
+		// Check for missing results first with non-blocking select to give them priority
 		select {
+		case result, ok := <-p.missingResultsChan:
+			if !ok {
+				p.logger.Info("Missing results channel closed for formatter worker", "worker_id", id)
+				return
+			}
+			p.logger.Info("Formatter received missing result from download worker.", "start", result.Job.Start, "end", result.Job.End, "worker_id", id)
+			p.processResult(ctx, result, true)
+			continue
+		default:
+			// No missing result available, check other channels
+		}
+
+		// Now check both channels with blocking select
+		select {
+		case result, ok := <-p.missingResultsChan:
+			if !ok {
+				p.logger.Info("Missing results channel closed for formatter worker", "worker_id", id)
+				return
+			}
+			p.logger.Info("Formatter received missing result from download worker (blocking select).", "start", result.Job.Start, "end", result.Job.End, "worker_id", id)
+			p.processResult(ctx, result, true)
 		case result, ok := <-p.resultsChan:
 			if !ok {
 				return
 			}
-			p.processResult(ctx, result)
+			p.processResult(ctx, result, false)
 		case <-ctx.Done():
 			return
 		}
@@ -149,9 +213,17 @@ func (p *FormattingWorkerPool) worker(ctx context.Context, wg *sync.WaitGroup, i
 }
 
 // processResult logic remains the same.
-func (p *FormattingWorkerPool) processResult(ctx context.Context, result *network.DownloadResult) {
+func (p *FormattingWorkerPool) processResult(ctx context.Context, result *network.DownloadResult, priority bool) {
 	//p.logger.Debug("Formatter received result.", "start", result.Job.Start, "end", result.Job.End)
-
+	var outChan chan<- *FormattedEntry
+	channelName := "formattedChan"
+	if priority {
+		outChan = p.missingFormattedEntriesChan
+		channelName = "missingFormattedEntriesChan"
+		p.logger.Info("Formatter processing missing result", "start", result.Job.Start, "end", result.Job.End)
+	} else {
+		outChan = p.formattedChan
+	}
 	var response ct.GetEntriesResponse                             // Use the correct struct from the ct package
 	if err := json.Unmarshal(result.Data, &response); err != nil { // <-- This now uses the faster library
 		p.logger.Warn("Failed to unmarshal get-entries JSON.", "error", err, "start", result.Job.Start)
@@ -194,8 +266,19 @@ func (p *FormattingWorkerPool) processResult(ctx context.Context, result *networ
 			Buffer:   buf,
 		}
 
+		// Add a timeout to detect if we're blocked on sending
+		sendTimer := time.NewTimer(5 * time.Second)
+		defer sendTimer.Stop()
+		
 		select {
-		case p.formattedChan <- &formatted:
+		case outChan <- &formatted:
+			if priority {
+				p.logger.Debug("Formatter sent missing formatted entry to aggregator", "index", currentIndex)
+			}
+		case <-sendTimer.C:
+			p.logger.Warn("Formatter blocked trying to send to channel", "channel", channelName, "index", currentIndex, "priority", priority)
+			// Don't return, just skip this entry and continue
+			bufferPool.Put(buf)
 		case <-ctx.Done():
 			bufferPool.Put(buf)
 			return

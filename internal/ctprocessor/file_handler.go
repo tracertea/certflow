@@ -2,8 +2,9 @@ package ctprocessor
 
 import (
     "bufio"
-    "compress/gzip"
+    kpgzip "github.com/klauspost/compress/gzip"
     "fmt"
+    "io"
     "os"
     "regexp"
     "strconv"
@@ -57,7 +58,7 @@ func (fh *FileHandler) ValidateInputFile(filePath string) error {
 }
 
 // OpenGzipFile opens and decompresses a gzip file, returning a scanner for line-by-line reading
-func (fh *FileHandler) OpenGzipFile(filePath string) (*bufio.Scanner, *os.File, *gzip.Reader, error) {
+func (fh *FileHandler) OpenGzipFile(filePath string) (*bufio.Scanner, *os.File, *kpgzip.Reader, error) {
 	// Open the file
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -65,7 +66,7 @@ func (fh *FileHandler) OpenGzipFile(filePath string) (*bufio.Scanner, *os.File, 
 	}
 
 	// Create gzip reader
-	gzipReader, err := gzip.NewReader(file)
+    gzipReader, err := kpgzip.NewReader(file)
 	if err != nil {
 		file.Close()
 		return nil, nil, nil, fmt.Errorf("failed to create gzip reader for %s: %v", filePath, err)
@@ -148,42 +149,68 @@ func (fh *FileHandler) ParseLine(line string) (*CertificateEntry, error) {
 
 // ProcessFileLines processes a gzip file line by line, calling the provided handler for each parsed entry
 func (fh *FileHandler) ProcessFileLines(filePath string, handler func(*CertificateEntry) error) error {
-	// Validate input file
-	if err := fh.ValidateInputFile(filePath); err != nil {
-		return err
-	}
+    // Validate input file
+    if err := fh.ValidateInputFile(filePath); err != nil {
+        return err
+    }
 
-	// Open gzip file
-	scanner, file, gzipReader, err := fh.OpenGzipFile(filePath)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	defer gzipReader.Close()
+    // Open gzip file
+    file, err := os.Open(filePath)
+    if err != nil {
+        return fmt.Errorf("failed to open file %s: %v", filePath, err)
+    }
+    defer file.Close()
 
-	lineNumber := 0
-	for scanner.Scan() {
-		lineNumber++
-		line := scanner.Text()
+    gzipReader, err := kpgzip.NewReader(file)
+    if err != nil {
+        return fmt.Errorf("failed to create gzip reader for %s: %v", filePath, err)
+    }
+    defer gzipReader.Close()
 
-		// Parse the line
-		entry, err := fh.ParseLine(line)
-		if err != nil {
-			return fmt.Errorf("error parsing line %d: %v", lineNumber, err)
-		}
+    // Use a larger buffered reader to speed up line reads
+    const readerBufSize = 4 * 1024 * 1024 // 4MB
+    br := bufio.NewReaderSize(gzipReader, readerBufSize)
 
-		// Call the handler
-		if err := handler(entry); err != nil {
-			return fmt.Errorf("error processing line %d: %v", lineNumber, err)
-		}
-	}
+    lineNumber := 0
+    for {
+        // Read up to and including newline
+        bs, err := br.ReadBytes('\n')
+        if len(bs) == 0 && err != nil {
+            if err == io.EOF {
+                break
+            }
+            return fmt.Errorf("error reading file %s: %v", filePath, err)
+        }
 
-	// Check for scanner errors
-	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading file %s: %v", filePath, err)
-	}
+        // Trim trailing CR/LF
+        s := string(bs)
+        s = strings.TrimRight(s, "\r\n")
+        if len(s) == 0 {
+            if err == io.EOF {
+                break
+            }
+            continue
+        }
 
-	return nil
+        lineNumber++
+
+        // Parse the line
+        entry, perr := fh.ParseLine(s)
+        if perr != nil {
+            return fmt.Errorf("error parsing line %d: %v", lineNumber, perr)
+        }
+
+        // Call the handler
+        if herr := handler(entry); herr != nil {
+            return fmt.Errorf("error processing line %d: %v", lineNumber, herr)
+        }
+
+        if err == io.EOF {
+            break
+        }
+    }
+
+    return nil
 }
 
 // CountLines counts the number of lines in a gzip file without processing them
