@@ -36,6 +36,8 @@ var (
     s3StreamWorkers int
     s3PGZIPThreads  int
     s3PGZIPBlockMB  int
+    s3MaxFiles       int
+    s3DomainCacheSize int
 )
 
 // processS3Cmd represents the process-s3 command
@@ -95,6 +97,8 @@ func init() {
     processS3Cmd.Flags().IntVar(&s3StreamWorkers, "stream-workers", 4, "Number of files to stream concurrently")
     processS3Cmd.Flags().IntVar(&s3PGZIPThreads, "pgzip-threads", 0, "Threads for pgzip decompression (0=auto)")
     processS3Cmd.Flags().IntVar(&s3PGZIPBlockMB, "pgzip-block-size-mb", 2, "pgzip block size in MiB (0=auto)")
+    processS3Cmd.Flags().IntVar(&s3MaxFiles, "limit-files", 0, "Limit number of files to process (0 = no limit)")
+    processS3Cmd.Flags().IntVar(&s3DomainCacheSize, "domain-cache-size", 1000000, "Domain normalization cache size (0 = disable)")
 
 	processS3Cmd.MarkFlagRequired("bucket")
 	processS3Cmd.MarkFlagRequired("output")
@@ -107,6 +111,9 @@ func runProcessS3(cmd *cobra.Command, args []string) error {
 	if s3OutputPath == "" {
 		return fmt.Errorf("output path is required")
 	}
+
+    // Configure domain normalization cache size
+    ctprocessor.SetDomainCacheSize(s3DomainCacheSize)
 
     s3Config := ctprocessor.S3Config{
 		Bucket:  s3Bucket,
@@ -140,6 +147,7 @@ func runProcessS3(cmd *cobra.Command, args []string) error {
         StreamWorkers: s3StreamWorkers,
         PGZIPThreads:  s3PGZIPThreads,
         PGZIPBlockSize: func() int { if s3PGZIPBlockMB <= 0 { return 2 << 20 }; return s3PGZIPBlockMB * 1024 * 1024 }(),
+        MaxFiles:       s3MaxFiles,
     }
 
 	// Set default state file if not provided

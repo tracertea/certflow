@@ -5,7 +5,7 @@ import (
     "encoding/base64"
     "fmt"
     "strings"
-    "sync"
+    "sync/atomic"
 
     "golang.org/x/net/idna"
     "golang.org/x/net/publicsuffix"
@@ -77,9 +77,17 @@ func (cp *CertificateParser) ParseCertificateEntry(entry *CertificateEntry) erro
 
 var ascii = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
 
-// regCache caches results of domain normalization and eTLD+1 resolution.
+// regCache: bounded LRU caches results of domain normalization and eTLD+1 resolution.
 // Key uses a cheap normalized form to avoid computing IDNA when unnecessary.
-var regCache sync.Map // map[string]regCacheEntry
+var regCacheLRU *lruCache
+var regDefaultCap = 1000000 // default if not set by CLI
+
+// Metrics for cache effectiveness during a run
+var (
+    regLookups uint64
+    regHits    uint64
+    regMisses  uint64
+)
 
 type regCacheEntry struct {
     ascii  string
@@ -90,26 +98,60 @@ type regCacheEntry struct {
 func Registered(s string) (string, string, error) {
     // Cheap normalization for cache key (lowercase, trim wildcard and trailing dot)
     key := strings.Trim(strings.TrimPrefix(strings.ToLower(s), "*."), ".")
-    if v, ok := regCache.Load(key); ok {
-        e := v.(regCacheEntry)
-        if e.errStr != "" {
-            return e.ascii, e.etld1, fmt.Errorf(e.errStr)
+    atomic.AddUint64(&regLookups, 1)
+    if regCacheLRU != nil {
+        if e, ok := regCacheLRU.Get(key); ok {
+            atomic.AddUint64(&regHits, 1)
+            if e.errStr != "" {
+                return e.ascii, e.etld1, fmt.Errorf(e.errStr)
+            }
+            return e.ascii, e.etld1, nil
         }
-        return e.ascii, e.etld1, nil
     }
 
     d, err := ascii.ToASCII(key)
     if err != nil {
-        regCache.Store(key, regCacheEntry{errStr: err.Error()})
+        atomic.AddUint64(&regMisses, 1)
+        if regCacheLRU != nil { regCacheLRU.Set(key, regCacheEntry{errStr: err.Error()}) }
         return "", "", err
     }
     etld1, err := publicsuffix.EffectiveTLDPlusOne(d)
     if err != nil {
-        regCache.Store(key, regCacheEntry{ascii: d, errStr: err.Error()})
+        atomic.AddUint64(&regMisses, 1)
+        if regCacheLRU != nil { regCacheLRU.Set(key, regCacheEntry{ascii: d, errStr: err.Error()}) }
         return d, "", err
     }
-    regCache.Store(key, regCacheEntry{ascii: d, etld1: etld1})
+    atomic.AddUint64(&regMisses, 1)
+    if regCacheLRU != nil { regCacheLRU.Set(key, regCacheEntry{ascii: d, etld1: etld1}) }
     return d, etld1, nil
+}
+
+// GetRegCacheStats returns current cache lookup/hit/miss counters.
+func GetRegCacheStats() (lookups, hits, misses uint64) {
+    return atomic.LoadUint64(&regLookups), atomic.LoadUint64(&regHits), atomic.LoadUint64(&regMisses)
+}
+
+// ResetRegCacheStats resets the cache counters to zero.
+func ResetRegCacheStats() {
+    atomic.StoreUint64(&regLookups, 0)
+    atomic.StoreUint64(&regHits, 0)
+    atomic.StoreUint64(&regMisses, 0)
+}
+
+// SetDomainCacheSize configures the LRU capacity for the domain normalization cache.
+// size == 0 disables the cache entirely. Call early (before processing) for effect.
+func SetDomainCacheSize(size int) {
+    if size <= 0 {
+        regCacheLRU = nil
+        return
+    }
+    regCacheLRU = newLRU(size)
+}
+
+// GetDomainCacheSize returns the configured capacity and current size (0,0 if disabled).
+func GetDomainCacheSize() (capacity, current int) {
+    if regCacheLRU == nil { return 0, 0 }
+    return regCacheLRU.Capacity(), regCacheLRU.Len()
 }
 
 // ExtractDomainMappings extracts domain mappings from a parsed X.509 certificate

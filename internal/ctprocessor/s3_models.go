@@ -49,6 +49,9 @@ type S3Config struct {
     StreamWorkers  int  `json:"stream_workers"`
     PGZIPThreads   int  `json:"pgzip_threads"`
     PGZIPBlockSize int  `json:"pgzip_block_size"` // bytes per block (e.g., 2<<20)
+
+    // Optional limit for number of files processed (0 = no limit)
+    MaxFiles int `json:"max_files"`
 }
 
 // FilterCriteria defines criteria for filtering S3 objects
@@ -169,6 +172,10 @@ func (s3c *S3Config) Validate() error {
         if s3c.PGZIPBlockSize < 0 {
             return fmt.Errorf("pgzip_block_size must be >= 0")
         }
+    }
+
+    if s3c.MaxFiles < 0 {
+        return fmt.Errorf("max_files must be >= 0")
     }
 
 	// Set defaults for FileManagerConfig if not configured

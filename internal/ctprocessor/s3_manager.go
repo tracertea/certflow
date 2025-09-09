@@ -106,21 +106,33 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
 
 	// Phase 2: State Check - Filter out already processed files
 	sm.logger.Printf("Phase 2: Checking processing state")
-	pendingObjects := sm.filterPendingFiles(objects)
-	sm.stats.SkippedFiles = sm.stats.TotalFiles - int64(len(pendingObjects))
+    pendingObjects := sm.filterPendingFiles(objects)
+    sm.stats.SkippedFiles = sm.stats.TotalFiles - int64(len(pendingObjects))
 
-	sm.logger.Printf("Found %d files to process (%d already processed)",
-		len(pendingObjects), sm.stats.SkippedFiles)
+    sm.logger.Printf("Found %d files to process (%d already processed)",
+        len(pendingObjects), sm.stats.SkippedFiles)
 
-	if len(pendingObjects) == 0 {
-		sm.logger.Printf("No files to process")
-		return nil
-	}
+    // Apply optional limit on number of files to process
+    if config.MaxFiles > 0 && len(pendingObjects) > config.MaxFiles {
+        sm.logger.Printf("Limiting to first %d files for this run (of %d pending)", config.MaxFiles, len(pendingObjects))
+        pendingObjects = pendingObjects[:config.MaxFiles]
+    }
+
+    if len(pendingObjects) == 0 {
+        sm.logger.Printf("No files to process")
+        return nil
+    }
 
     if config.StreamMode {
         sm.logger.Printf("Phase 3: Streaming %d files in-memory (workers: %d)", len(pendingObjects), config.StreamWorkers)
         if err := sm.streamProcessObjects(pendingObjects, config); err != nil {
             return fmt.Errorf("stream processing failed: %w", err)
+        }
+        // Log regCache effectiveness for this run
+        if lookups, hits, misses := GetRegCacheStats(); lookups > 0 {
+            hitRate := 100.0 * float64(hits) / float64(lookups)
+            cap, sz := GetDomainCacheSize()
+            sm.logger.Printf("regCache: lookups=%d hits=%d misses=%d hit_rate=%.2f%% size=%d cap=%d", lookups, hits, misses, hitRate, sz, cap)
         }
         sm.logger.Printf("Streaming processing completed")
         return nil
@@ -150,8 +162,14 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
 		sm.logger.Printf("Warning: Failed to save state: %v", err)
 	}
 
-	sm.logger.Printf("S3 bucket processing completed: %s", sm.stats.String())
-	return nil
+    sm.logger.Printf("S3 bucket processing completed: %s", sm.stats.String())
+    // Log regCache effectiveness (non-streaming path)
+    if lookups, hits, misses := GetRegCacheStats(); lookups > 0 {
+        hitRate := 100.0 * float64(hits) / float64(lookups)
+        cap, sz := GetDomainCacheSize()
+        sm.logger.Printf("regCache: lookups=%d hits=%d misses=%d hit_rate=%.2f%% size=%d cap=%d", lookups, hits, misses, hitRate, sz, cap)
+    }
+    return nil
 }
 
 // ListFiles lists files from the S3 bucket with the given prefix
