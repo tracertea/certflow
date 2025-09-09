@@ -128,6 +128,10 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
         if err := sm.streamProcessObjects(pendingObjects, config); err != nil {
             return fmt.Errorf("stream processing failed: %w", err)
         }
+        // Persist final state once at the end (autosave disabled for performance)
+        if err := sm.stateTracker.SaveState(); err != nil {
+            sm.logger.Printf("Warning: Failed to save final state: %v", err)
+        }
         // Log regCache effectiveness for this run
         if lookups, hits, misses := GetRegCacheStats(); lookups > 0 {
             hitRate := 100.0 * float64(hits) / float64(lookups)
@@ -533,7 +537,9 @@ func CreateS3ManagerFromConfigWithLogger(config S3Config, logger *log.Logger) (*
 	// Create components
 	fileDiscovery := NewS3FileDiscovery(s3Client)
 	downloadManager := NewDownloadManager(s3Client)
-	stateTracker := NewFileStateTracker(config.StateFilePath, true)
+	// Disable per-file autosave to avoid large O(n) JSON writes for every file.
+	// We will persist state at the end of processing (and can add periodic saves if needed).
+	stateTracker := NewFileStateTracker(config.StateFilePath, false)
 	fileProcessor := NewStreamingProcessor(logger) // Using the streaming processor
 	fileManager := NewFileManager(FileManagerConfig{
 		CacheDir:                config.CacheDir,

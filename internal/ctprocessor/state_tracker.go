@@ -279,11 +279,11 @@ func (fst *FileStateTracker) saveStateUnsafe() error {
 	// Update last updated timestamp
 	fst.state.LastUpdated = time.Now()
 
-	// Marshal to JSON with indentation for readability
-	data, err := json.MarshalIndent(fst.state, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal state: %w", err)
-	}
+    // Marshal to compact JSON for faster writes and smaller files
+    data, err := json.Marshal(fst.state)
+    if err != nil {
+        return fmt.Errorf("failed to marshal state: %w", err)
+    }
 
 	// Write to temporary file first, then rename for atomic operation
 	tempFile := fst.stateFile + ".tmp"
