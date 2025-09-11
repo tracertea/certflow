@@ -132,12 +132,6 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
         if err := sm.stateTracker.SaveState(); err != nil {
             sm.logger.Printf("Warning: Failed to save final state: %v", err)
         }
-        // Log regCache effectiveness for this run
-        if lookups, hits, misses := GetRegCacheStats(); lookups > 0 {
-            hitRate := 100.0 * float64(hits) / float64(lookups)
-            cap, sz := GetDomainCacheSize()
-            sm.logger.Printf("regCache: lookups=%d hits=%d misses=%d hit_rate=%.2f%% size=%d cap=%d", lookups, hits, misses, hitRate, sz, cap)
-        }
         sm.logger.Printf("Streaming processing completed")
         return nil
     }
@@ -167,12 +161,6 @@ func (sm *S3ManagerImpl) ProcessS3Bucket(config S3Config) error {
 	}
 
     sm.logger.Printf("S3 bucket processing completed: %s", sm.stats.String())
-    // Log regCache effectiveness (non-streaming path)
-    if lookups, hits, misses := GetRegCacheStats(); lookups > 0 {
-        hitRate := 100.0 * float64(hits) / float64(lookups)
-        cap, sz := GetDomainCacheSize()
-        sm.logger.Printf("regCache: lookups=%d hits=%d misses=%d hit_rate=%.2f%% size=%d cap=%d", lookups, hits, misses, hitRate, sz, cap)
-    }
     return nil
 }
 
@@ -363,6 +351,7 @@ func (sm *S3ManagerImpl) processFile(result DownloadResult, config S3Config) (*P
 	}
 
 	outputPath := filepath.Join(outputDir, outputFileName)
+	sm.logger.Printf("Writing output: key=%s -> %s", result.Object.Key, outputPath)
 
     // (quiet) suppress noisy per-file start log; consolidated log printed after completion
 
@@ -640,6 +629,7 @@ func (sm *S3ManagerImpl) streamProcessObject(obj S3Object, config S3Config) erro
         outputDir = filepath.Join(outputDir, prefixPath)
     }
     outputPath := filepath.Join(outputDir, outputFileName)
+    sm.logger.Printf("Writing output (stream): key=%s -> %s", obj.Key, outputPath)
 
     factory := NewOutputWriterFactory()
     writer, err := factory.CreateWriter(outputPath, config.ProcessorConfig.OutputFormat)

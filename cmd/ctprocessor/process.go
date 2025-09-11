@@ -24,7 +24,6 @@ var (
 	concurrent   bool
 	showProgress bool
     configFile   string
-    domainCacheSize int
 )
 
 var processCmd = &cobra.Command{
@@ -98,8 +97,7 @@ func runProcess(cmd *cobra.Command, args []string) error {
 
     logger := createLogger(cliConfig.LogLevel)
 
-    // Configure domain normalization cache size
-    ctprocessor.SetDomainCacheSize(domainCacheSize)
+    // Domain normalization cache removed; always process without caching
 
 	config := cliConfig.ToProcessorConfig()
 
@@ -201,7 +199,6 @@ func init() {
 	processCmd.Flags().BoolVar(&showProgress, "progress", true, "Show progress information")
 
     processCmd.Flags().StringVar(&configFile, "config", "", "Configuration file path")
-    processCmd.Flags().IntVar(&domainCacheSize, "domain-cache-size", 1000000, "Domain normalization cache size (0 = disable)")
 
 	processCmd.MarkFlagRequired("output")
 }
